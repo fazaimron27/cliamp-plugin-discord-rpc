@@ -531,6 +531,46 @@ transport in use and where that value came from. A `warn` there means the daemon
 and the plugin are reading different settings, which from Discord's side looks
 exactly like a broken Cliamp.
 
+### Ask the plugin what it is doing
+
+Cliamp 3 can run the plugin's own commands, which report what the daemon sees
+before any of it reaches Discord:
+
+```sh
+cliamp plugins call discord-rpc status
+cliamp plugins call discord-rpc check
+```
+
+`status` prints the release, the transport, the current player status, whether a
+snapshot could be published, the last successful publish, and the last error:
+
+```text
+plugin        1.13.0
+transport     ipc
+status        playing
+publishable   yes
+last publish  2026-12-13T05:30:00Z
+last error    none
+```
+
+`check` prints the same facts as passing or failing lines and ends in a verdict,
+which is easier to scan after changing a setting:
+
+```text
+transport     ok (ipc)
+status        ok (playing)
+snapshot      ok (publishable)
+last publish  2026-12-13T05:30:00Z
+last error    ok (none)
+result        ok (ok)
+```
+
+`publishable   no` names why: an unsupported transport, an unreadable player, or
+no player state at all. The plugin keeps the last result in Cliamp's plugin store
+so it survives a restart; the record holds no track title, artist, album, or file
+path. These commands belong to the WebAssembly plugin on Cliamp 3; the Lua plugin
+on Cliamp 2.x has no commands.
+
 ### Discord activity does not appear
 
 - Confirm the Discord desktop client is running under the same Linux user.

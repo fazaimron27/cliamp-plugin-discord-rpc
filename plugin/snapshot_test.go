@@ -315,6 +315,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 		ID          string   `json:"id"`
 		Version     string   `json:"version"`
 		Events      []string `json:"events"`
+		Commands    []string `json:"commands"`
 		Permissions []string `json:"permissions"`
 		Fields      []struct {
 			Key    string `json:"key"`
@@ -349,6 +350,19 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 	}
 	if len(manifest.Permissions) != 0 {
 		t.Errorf("manifest requests permissions %v, but the plugin uses none", manifest.Permissions)
+	}
+
+	wantCommands := []string{"check", "status"}
+	commands := append([]string(nil), manifest.Commands...)
+	sort.Strings(commands)
+	if !reflect.DeepEqual(commands, wantCommands) {
+		t.Fatalf("manifest commands = %v, want %v", manifest.Commands, wantCommands)
+	}
+	diagnostics := &fakeDiagnosticsHost{transport: "ipc", snap: snapshot{Status: "playing"}, haveSnap: true}
+	for _, name := range manifest.Commands {
+		if _, handled, err := command("command."+name, diagnostics); !handled || err != nil {
+			t.Errorf("manifest declares %q, but the handler does not answer it", name)
+		}
 	}
 
 	wantFields := []string{"app_id", "lastfm_api_key", "large_image", "large_text"}

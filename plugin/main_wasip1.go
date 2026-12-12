@@ -11,10 +11,6 @@ import (
 	cliamp "github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/sdk"
 )
 
-// defaultTransport is the transport the daemon also assumes when config.toml
-// names none. The WebAssembly plugin only implements it.
-const defaultTransport = "ipc"
-
 // announcementSecs matches the Last.fm plugin's message duration, so a track
 // change and a scrobble linger for the same time.
 const announcementSecs = 10
@@ -30,6 +26,9 @@ func init() { cliamp.Handle = handle }
 // handle dispatches one event or command. An unknown method is ignored rather
 // than reported, because the host only sends the events in the manifest.
 func handle(method string, params json.RawMessage) (any, error) {
+	if result, ok, err := command(method, hostDiagnostics{}); ok {
+		return result, err
+	}
 	transport, err := pluginTransport()
 	if err != nil {
 		return nil, err
@@ -64,19 +63,23 @@ func pluginTransport() (string, error) {
 
 // publish builds and sends one retained snapshot, then announces the track it
 // carried. A failed publish is logged and swallowed: the host has no useful
-// reply for the event that caused it.
+// reply for the event that caused it. Every attempt folds into the diagnostic
+// record first, so the status command can explain a card that stopped moving.
 func publish(params json.RawMessage, forcedStatus string) error {
 	event := playbackEvent{}
 	if len(params) > 0 && string(params) != "null" {
 		if err := json.Unmarshal(params, &event); err != nil {
+			recordPublish(snapshot{}, false, err)
 			return logError("discord-rpc: read event: " + err.Error())
 		}
 	}
 	snap, ok, err := buildSnapshot(event, forcedStatus, &hostSource{})
 	if err != nil {
+		recordPublish(snapshot{}, false, err)
 		return logError("discord-rpc: read player state: " + err.Error())
 	}
 	if !ok {
+		recordPublish(snapshot{}, false, errNoPlayerState)
 		return logError("discord-rpc: no player state available, skipping publish")
 	}
 	err = cliamp.Call("publish", map[string]any{
@@ -84,11 +87,21 @@ func publish(params json.RawMessage, forcedStatus string) error {
 		"payload": snap,
 		"retain":  true,
 	}, nil)
+	recordPublish(snap, true, err)
 	if err != nil {
 		return logError("discord-rpc: publish failed: " + err.Error())
 	}
 	announce(snap)
 	return nil
+}
+
+// recordPublish writes one attempt to the diagnostic store. A store failure is
+// logged and dropped, because it must not replace the publish outcome the
+// attempt already has.
+func recordPublish(snap snapshot, haveSnap bool, publishErr error) {
+	if err := recordPublishAttempt(hostDiagnostics{}, snap, haveSnap, publishErr); err != nil {
+		_ = logError("discord-rpc: write diagnostics: " + err.Error())
+	}
 }
 
 // announce names the track in Cliamp's status line. Only a card with a track
@@ -152,4 +165,55 @@ func (s *hostSource) Track() (trackState, error) {
 	}
 	s.track = &value
 	return value, nil
+}
+
+// hostDiagnostics is the diagnosticsHost the running plugin uses. Every call
+// is a host service, so the record survives a reload and the commands read the
+// same configuration the publish path does.
+type hostDiagnostics struct{}
+
+// Now returns the host clock in Unix milliseconds.
+func (hostDiagnostics) Now() (int64, error) {
+	var ms int64
+	err := cliamp.Call("time", nil, &ms)
+	return ms, err
+}
+
+// Status returns the player status without building a snapshot, so a withheld
+// publish can still record what the player was doing.
+func (hostDiagnostics) Status() (string, error) {
+	var player playerState
+	if err := cliamp.Call("player.get", nil, &player); err != nil {
+		return "", err
+	}
+	return player.Status, nil
+}
+
+// Transport returns the configured transport.
+func (hostDiagnostics) Transport() (string, error) {
+	return pluginTransport()
+}
+
+// Snapshot builds the snapshot an event-less publish would send, which is what
+// makes the publishable line current rather than historical.
+func (hostDiagnostics) Snapshot() (snapshot, bool, error) {
+	return buildSnapshot(playbackEvent{}, "", &hostSource{})
+}
+
+// Load reads the durable record. A missing key arrives as a JSON null, which
+// leaves the zero record in place.
+func (hostDiagnostics) Load() (diagnosticRecord, error) {
+	var record diagnosticRecord
+	if err := cliamp.Call("store.get", map[string]string{"key": diagnosticsKey}, &record); err != nil {
+		return diagnosticRecord{}, err
+	}
+	return record, nil
+}
+
+// Save replaces the durable record.
+func (hostDiagnostics) Save(record diagnosticRecord) error {
+	return cliamp.Call("store.set", map[string]any{
+		"key":   diagnosticsKey,
+		"value": record,
+	}, nil)
 }

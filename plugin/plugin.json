@@ -11,6 +11,10 @@
     "player.seek",
     "app.quit"
   ],
+  "commands": [
+    "status",
+    "check"
+  ],
   "fields": [
     {"key": "app_id", "label": "Discord application ID"},
     {"key": "lastfm_api_key", "label": "Last.fm API key"},
