@@ -36,6 +36,74 @@ const (
 	cacheTTL = time.Hour
 )
 
+// APIError is a failure Last.fm reported in its own protocol rather than as a
+// bare HTTP status: an error object inside a 200 response, or the same envelope
+// read from the body of a non-200 one. Code is Last.fm's numeric error code,
+// Message its prose, and Status the HTTP status the failure arrived with (zero
+// when the response was a 200).
+//
+// The type exists because the code is what names the condition. Error 33 is the
+// Pro gate, 10 a rejected key, and 26 a suspended one; the message is prose
+// Last.fm may reword, so a caller that has to tell "this client was refused"
+// from "this track has no artwork" cannot key on the text alone.
+type APIError struct {
+	Code    int
+	Message string
+	Status  int
+}
+
+// Error renders the code when Last.fm supplied one and the HTTP status
+// otherwise, so a 403 with an envelope reads as "Last.fm error 33: ..." while a
+// 500 that returned HTML still reads as the status line it was.
+func (e *APIError) Error() string {
+	if e.Code != 0 {
+		if e.Message != "" {
+			return fmt.Sprintf("Last.fm error %d: %s", e.Code, e.Message)
+		}
+		return fmt.Sprintf("Last.fm error %d", e.Code)
+	}
+	if e.Status != 0 {
+		return fmt.Sprintf("Last.fm returned HTTP %d %s", e.Status, http.StatusText(e.Status))
+	}
+	return "Last.fm request failed"
+}
+
+// IsUnavailable reports whether err means Last.fm refused this client rather
+// than answering about the track. The rejected and suspended key codes and the
+// Pro gate are the three it uses, and 401/402/403 are the statuses; both are
+// checked because a refusal can arrive either way. A 429 or a 5xx is not this:
+// it is a provider that failed, and a later request may succeed.
+func IsUnavailable(err error) bool {
+	var failure *APIError
+	if !errors.As(err, &failure) {
+		return false
+	}
+	switch failure.Code {
+	case 10, 26, 33:
+		return true
+	}
+	switch failure.Status {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden:
+		return true
+	}
+	return false
+}
+
+// apiError reads Last.fm's error envelope. A response without a non-zero error
+// carries no failure — track.getInfo returns the track object and no error
+// field on success — and a body that is not JSON is left to the caller, whose
+// status line or decode error is the more honest report.
+func apiError(body []byte) *APIError {
+	var envelope struct {
+		Error   int    `json:"error"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil || envelope.Error == 0 {
+		return nil
+	}
+	return &APIError{Code: envelope.Error, Message: envelope.Message}
+}
+
 // lookup is what the resolver knows about one track — the public pages Last.fm
 // reported for it, or the absence of them — and when that stops being worth
 // repeating.
@@ -143,7 +211,9 @@ func (r *LastFM) forget() {
 
 // Resolve returns the public pages Last.fm reports for a track: the largest
 // valid HTTPS image, and the track and artist pages that arrive in the same
-// response.
+// response. A refusal can also arrive as HTTP 200 with an error object and no
+// track, which the track decode below would otherwise read as "no artwork"; it
+// is returned as an APIError instead.
 func (r *LastFM) Resolve(ctx context.Context, artist, title string) (TrackInfo, error) {
 	if r.apiKey == "" || strings.TrimSpace(artist) == "" || strings.TrimSpace(title) == "" {
 		return TrackInfo{}, nil
@@ -163,6 +233,9 @@ func (r *LastFM) Resolve(ctx context.Context, artist, title string) (TrackInfo, 
 	})
 	if err != nil {
 		return TrackInfo{}, r.failed(key, err)
+	}
+	if failure := apiError(body); failure != nil {
+		return TrackInfo{}, r.failed(key, failure)
 	}
 
 	var result struct {
@@ -227,6 +300,12 @@ func (r *LastFM) failed(key string, err error) error {
 // — URL, header, size limit — and the policy on what an error may say are stated
 // once rather than twice.
 //
+// A non-200 response is read too, under the same cap, because Last.fm names the
+// reason in the body: a Pro-less key is a 403 carrying error 33, not a bare
+// status. A body that is not an error envelope still yields an APIError, with
+// only the status set, so every non-200 answer is one type the caller can
+// inspect.
+//
 // The errors deliberately do not wrap what they came from. Both the
 // request-building error and the transport error embed the request URL, and the
 // URL carries the API key; the daemon logs these, so wrapping either would put
@@ -243,12 +322,20 @@ func (r *LastFM) get(ctx context.Context, query url.Values) ([]byte, error) {
 		return nil, errors.New("Last.fm request failed")
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Last.fm returned HTTP %s", response.Status)
-	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize))
 	if err != nil {
+		if response.StatusCode != http.StatusOK {
+			return nil, &APIError{Status: response.StatusCode}
+		}
 		return nil, errors.New("read Last.fm response")
+	}
+	if response.StatusCode != http.StatusOK {
+		failure := apiError(body)
+		if failure == nil {
+			failure = &APIError{}
+		}
+		failure.Status = response.StatusCode
+		return nil, failure
 	}
 	return body, nil
 }
@@ -267,9 +354,12 @@ const (
 // This is a probe rather than a lookup, so it deliberately bypasses r.known. A
 // diagnostic has to report the state of the key, not the state of the cache.
 //
-// A rejected key arrives as an error object inside an HTTP 200 response, so the
-// body is the only place the rejection is visible. Resolve cannot see this,
-// which is why it cannot tell a bad key from a track with no artwork.
+// A rejected key usually arrives as an error object inside an HTTP 200 response,
+// and the Pro gate as a 403 carrying the same object; both are read by apiError
+// and returned as an APIError. The daemon logs the result, so the failure is
+// reported by code and message rather than as a bare status. A 200 that is not a
+// JSON object is a broken endpoint rather than a good key, so it is reported as a
+// decode error instead of accepted.
 func (r *LastFM) Validate(ctx context.Context) error {
 	body, err := r.get(ctx, url.Values{
 		"method":  {"track.getInfo"},
@@ -281,16 +371,12 @@ func (r *LastFM) Validate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-
-	var result struct {
-		Error   int    `json:"error"`
-		Message string `json:"message"`
+	if failure := apiError(body); failure != nil {
+		return failure
 	}
-	if err := json.Unmarshal(body, &result); err != nil {
+	var probe struct{}
+	if err := json.Unmarshal(body, &probe); err != nil {
 		return fmt.Errorf("decode Last.fm response: %w", err)
-	}
-	if result.Error != 0 {
-		return fmt.Errorf("Last.fm rejected the API key: %s (code %d)", result.Message, result.Error)
 	}
 	return nil
 }

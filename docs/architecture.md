@@ -359,6 +359,12 @@ slug rules fold case and rewrite punctuation, so a built URL is correct for most
 tracks and quietly wrong for the rest, which is the failure `internal/tracklink`
 exists to refuse. The card falls back to a Last.fm search, which needs no key.
 
+A refusal from Last.fm is reported with Last.fm's own code and message —
+`Last.fm error 33: Pro Required - ...` — whether it arrives in a 200 error
+object or in a non-200 body. Both are read because the status line alone
+cannot tell a refused key from a track with no artwork, and the code is what
+names which it was.
+
 ## Card Links
 
 The title, the artist, and the album art are links when the daemon knows where

@@ -334,6 +334,12 @@ lastfm_api_key = "YOUR_LASTFM_API_KEY"
 
 Only the API key is needed. Do not add the Last.fm shared secret.
 
+Since 1 December 2026 Last.fm requires the key's owner to have an active
+**Last.fm Pro** subscription for `track.getInfo`, the method this daemon uses.
+A key without Pro is not a broken setup: `--check` reports
+`Last.fm error 33: Pro Required - ...`, the journal reports the same
+failure, and the card carries on with the player and provider sources below.
+
 The key does two things, and the card works without it:
 
 - **Exact track and artist pages.** The lookup reports the track's own Last.fm
