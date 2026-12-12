@@ -20,6 +20,12 @@ type Request struct {
 	// AlbumArtURL is the cover the plugin published with the track, when it
 	// carried one. An empty value asks the player over state.get instead.
 	AlbumArtURL string
+	// Covered reports that the card already has every field Last.fm could
+	// supply: a provider track page, a provider artist link, and an image. A
+	// true value publishes the known image without asking Last.fm, whose pages
+	// are shadowed by the provider links and whose image is outranked. The
+	// resolver still checks that it has an image before it trusts the flag.
+	Covered bool
 }
 
 // Resolver merges the artwork sources for one track: the image from the first
@@ -76,8 +82,28 @@ type Resolver struct {
 // Last.fm and the image does not, so a transient failure costs the links rather
 // than the artwork. The caller reports the error and publishes what it was
 // given.
+//
+// A request marked Covered skips Last.fm entirely. The card already has the
+// provider's track and artist links and an image, so the lookup's pages are
+// shadowed and its image is outranked; asking anyway costs a Pro-gated request
+// whose answer nothing renders. The image comes from the derived source when
+// the path has one, otherwise from the snapshot cover, and a Covered request
+// whose image turns out to be unusable falls through to the normal merge rather
+// than publishing nothing.
 func (r Resolver) Resolve(ctx context.Context, request Request, report func(TrackInfo, error)) {
-	if image, ok := r.derived(request.Path); ok {
+	image, hasImage := r.derived(request.Path)
+
+	if request.Covered {
+		if !hasImage {
+			image = artworkURL(request.AlbumArtURL)
+		}
+		if image != "" {
+			report(TrackInfo{Image: image}, nil)
+			return
+		}
+	}
+
+	if hasImage {
 		report(TrackInfo{Image: image}, nil)
 		lastfm, err := r.LastFM.Resolve(ctx, request.Artist, request.Title)
 		report(TrackInfo{Image: image, TrackURL: lastfm.TrackURL, ArtistURL: lastfm.ArtistURL}, err)

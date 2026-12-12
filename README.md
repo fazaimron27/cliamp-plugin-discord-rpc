@@ -360,6 +360,11 @@ service. A Tidal, Yandex Music, NetEase or Mixcloud track keeps its page and
 its button, and leaves the artist to Last.fm — its exact artist page when a key
 resolves one, and the search otherwise.
 
+The lookup is skipped entirely when the provider already supplies both links
+and the card has artwork — most Spotify and YouTube tracks — because Last.fm
+could then change nothing the card renders. A key is contacted only for the
+tracks that still need it.
+
 The providers Cliamp offers, and what the card does with each:
 
 | Provider | Artwork | Track link | Artist link |
