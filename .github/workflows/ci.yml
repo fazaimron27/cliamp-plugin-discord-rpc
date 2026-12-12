@@ -1,7 +1,8 @@
 # The gate every change passes: it runs the Go suite with the Lua contract tests
-# required rather than skipped, lints the shell scripts and the shipped plugin,
-# and builds the daemon. A failure here is what blocks a pull request, since this
-# job's name is the required status check on main.
+# required rather than skipped, tests and builds the WebAssembly plugin, lints the
+# shell scripts and the shipped Lua plugin, and builds the daemon. A failure here
+# is what blocks a pull request, since this job's name is the required status
+# check on main.
 #
 # The comments below are attached to the steps they explain, which is where a
 # reader looks for them; the width bound and the sentence rules still apply.
@@ -40,6 +41,19 @@ jobs:
 
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
+
+      - name: Test WebAssembly plugin logic
+        run: |
+          cd plugin
+          go test ./...
+          go vet ./...
+
+      - name: Build WebAssembly plugin
+        run: |
+          cd plugin
+          GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build \
+            -buildmode=c-shared -buildvcs=false -trimpath -ldflags="-s -w" \
+            -o /tmp/discord-rpc.wasm .
 
       - name: Install lint tooling
         run: |
