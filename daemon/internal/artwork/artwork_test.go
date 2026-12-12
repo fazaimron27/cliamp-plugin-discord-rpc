@@ -418,3 +418,124 @@ func TestLastFMResolveKeepsAPageItCanVouchForAndDropsTheOthers(t *testing.T) {
 		})
 	}
 }
+
+// Last.fm can report a refusal inside a 200 response: the track object is
+// absent and an error object stands in its place. Resolve has to read that
+// envelope, or the refusal looks exactly like a track with no artwork.
+func TestLastFMResolveReadsTheErrorEnvelopeOnA200(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"message":"Pro Required - The owner of this API key must have an active Pro subscription to call this method","error":33}`))
+	}))
+	defer server.Close()
+
+	resolver := artwork.NewLastFM("pro-less-key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client()))
+	info, err := resolver.Resolve(context.Background(), "Artist", "Track")
+	if err == nil {
+		t.Fatal("Resolve() reported no error for an API error")
+	}
+	if info.Image != "" {
+		t.Fatalf("Resolve() image = %q; a refusal must not become artwork", info.Image)
+	}
+	for _, wanted := range []string{"error 33", "Pro Required"} {
+		if !strings.Contains(err.Error(), wanted) {
+			t.Fatalf("error omits %q: %v", wanted, err)
+		}
+	}
+	if !artwork.IsUnavailable(err) {
+		t.Fatalf("IsUnavailable(%v) = false, want true", err)
+	}
+}
+
+// The Pro gate arrives as a 403 carrying the same envelope. The body names the
+// condition; the status line alone does not.
+func TestLastFMResolveReadsTheErrorEnvelopeOnA403(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"Pro Required","error":33}`))
+	}))
+	defer server.Close()
+
+	resolver := artwork.NewLastFM("pro-less-key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client()))
+	_, err := resolver.Resolve(context.Background(), "Artist", "Track")
+	if err == nil {
+		t.Fatal("Resolve() reported no error for a 403")
+	}
+	if !strings.Contains(err.Error(), "error 33") || !strings.Contains(err.Error(), "Pro Required") {
+		t.Fatalf("error does not name the envelope: %v", err)
+	}
+	if !artwork.IsUnavailable(err) {
+		t.Fatalf("IsUnavailable(%v) = false, want true", err)
+	}
+}
+
+// A non-200 that is not an envelope — an HTML error page, say — still reports
+// the status rather than a decode failure, and is not mistaken for a refusal
+// of this client.
+func TestLastFMResolveKeepsTheStatusWhenANon200BodyIsNotAnEnvelope(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`<html><body>upstream failed</body></html>`))
+	}))
+	defer server.Close()
+
+	resolver := artwork.NewLastFM("key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client()))
+	_, err := resolver.Resolve(context.Background(), "Artist", "Track")
+	if err == nil {
+		t.Fatal("Resolve() reported no error for a 500")
+	}
+	if !strings.Contains(err.Error(), "500") {
+		t.Fatalf("error omits the status: %v", err)
+	}
+	if artwork.IsUnavailable(err) {
+		t.Fatalf("IsUnavailable(%v) = true; a server failure is not a refusal", err)
+	}
+}
+
+// The diagnostic has to name the Pro gate too, since that is the state a user
+// is most likely to hit after the 2026-12-01 change.
+func TestLastFMValidateNamesTheProGate(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"Pro Required - The owner of this API key must have an active Pro subscription to call this method","error":33}`))
+	}))
+	defer server.Close()
+
+	resolver := artwork.NewLastFM("pro-less-key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client()))
+	err := resolver.Validate(context.Background())
+	if err == nil {
+		t.Fatal("Validate() accepted a Pro-less key")
+	}
+	if !strings.Contains(err.Error(), "error 33") || !strings.Contains(err.Error(), "Pro Required") {
+		t.Fatalf("Validate() error does not name the gate: %v", err)
+	}
+	if !artwork.IsUnavailable(err) {
+		t.Fatalf("IsUnavailable(%v) = false, want true", err)
+	}
+}
+
+// IsUnavailable is the line between "this client will not be served" and "this
+// request failed", and callers latch on the first while retrying the second.
+func TestIsUnavailableDistinguishesRefusalFromTransientFailure(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"pro gate by code", &artwork.APIError{Code: 33, Message: "Pro Required"}, true},
+		{"rejected key by code", &artwork.APIError{Code: 10, Message: "Invalid API key"}, true},
+		{"suspended key by code", &artwork.APIError{Code: 26}, true},
+		{"forbidden by status", &artwork.APIError{Status: http.StatusForbidden}, true},
+		{"payment required by status", &artwork.APIError{Status: http.StatusPaymentRequired}, true},
+		{"rate limited", &artwork.APIError{Status: http.StatusTooManyRequests}, false},
+		{"server error", &artwork.APIError{Status: http.StatusInternalServerError}, false},
+		{"plain error", errors.New("offline"), false},
+		{"nil", nil, false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := artwork.IsUnavailable(testCase.err); got != testCase.want {
+				t.Fatalf("IsUnavailable(%v) = %v, want %v", testCase.err, got, testCase.want)
+			}
+		})
+	}
+}

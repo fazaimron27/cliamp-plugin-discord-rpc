@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg config.Config, w io.Writer) error {
 		logger.Printf("%s", warning)
 	}
 	if cfg.LastFMAPIKey == "" {
-		logger.Printf("Last.fm artwork disabled: plugins.discord-rpc.lastfm_api_key is empty")
+		logger.Printf("Last.fm lookups disabled: plugins.discord-rpc.lastfm_api_key is empty, so only player and provider artwork is available")
 	}
 	go watchReleases(ctx, release.New(), releaseInterval, logger)
 	return run(
