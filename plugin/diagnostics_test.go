@@ -83,7 +83,7 @@ func TestStatusReportsEveryDiagnosticField(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Join([]string{
-		"plugin        1.13.0",
+		"plugin        " + pluginVersion,
 		"transport     ipc",
 		"status        playing",
 		"publishable   yes",
@@ -319,7 +319,7 @@ func TestDiagnosticRecordIsPathAndIdentityFree(t *testing.T) {
 // identical in the next.
 func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 	want := diagnosticRecord{
-		PluginVersion: "1.13.0",
+		PluginVersion: pluginVersion,
 		Transport:     "ipc",
 		Status:        "playing",
 		Publishable:   true,
