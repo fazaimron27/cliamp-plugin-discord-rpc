@@ -3,12 +3,24 @@ package artwork
 // This file composes the sources a track's artwork can come from. The merge is
 // per field rather than per source, and that is the whole reason the type
 // exists: the image is taken from the first source that has one, while the
-// track and artist pages always come from Last.fm, because it is the only
-// source of them. A source that returned early with its own TrackInfo would
-// silently drop both pages, which costs Spotify, Mixcloud and the podcast
-// providers their exact track and artist links the moment they gain an image.
+// track and artist pages come from the first catalog that has them. A source
+// that returned early with its own TrackInfo would silently drop the fields it
+// did not supply, which costs Spotify, Mixcloud and the podcast providers their
+// exact links the moment they gain an image.
+//
+// The sources are ordered by what they cost and by what they are for. The path
+// supplies a thumbnail for free. The player supplies the exact cover from the
+// snapshot, and only a snapshot without one costs a state.get round trip.
+// Last.fm supplies pages, and an image when its key has Pro. MusicBrainz and
+// Cover Art Archive are the residue, consulted only for a track no provider
+// page covers and an image no cheaper source supplied.
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/tracklink"
+)
 
 // Request identifies the track whose artwork is wanted. It carries the path
 // because two of the sources key on it, and the names because Last.fm can only
@@ -29,67 +41,86 @@ type Request struct {
 }
 
 // Resolver merges the artwork sources for one track: the image from the first
-// of Derived, Player and LastFM that has one, and the pages always from LastFM.
+// of Derived, Player, LastFM and MusicBrainz that has one, and the pages from
+// the first of LastFM and MusicBrainz that has them.
 //
-// The three keep their own shapes rather than sharing an interface, because
-// they are three different things and the shapes are what say so. Derived is a
-// parse of the path: free, errorless, and known before any request is made.
-// Player is a round trip that yields an image and nothing else. LastFM yields
-// the pages always and an image only last. One type over all three would have
-// to carry whether it is free, which fields it may answer, and where it sits in
-// each of two orders — and the call order and the precedence order differ, so
-// it would describe the exceptions rather than remove them.
+// The sources keep their own shapes rather than sharing an interface, because
+// they are different things and the shapes are what say so. Derived is a parse
+// of the path: free, errorless, and known before any request is made. Player is
+// a round trip that yields an image and nothing else. LastFM yields the pages
+// and an image. MusicBrainz yields the pages and, through Cover Art Archive, an
+// album-level image. One type over all four would have to carry whether it is
+// free, which fields it may answer, and where it sits in each of two orders —
+// and the call order and the precedence order differ, so it would describe the
+// exceptions rather than remove them.
 type Resolver struct {
 	// Derived is the path-derived source, a pure function of the playback path
 	// with no I/O. It is consulted before the player, whose answer costs a round
-	// trip; Last.fm is still asked first, because its answer is the only source
-	// of the pages. A nil value contributes nothing, which is what an
-	// unconfigured daemon wants.
+	// trip; Last.fm is still asked first, because a configured key owns the
+	// pages. A nil value contributes nothing, which is what an unconfigured
+	// daemon wants.
 	Derived func(string) (string, bool)
 	// Player is the artwork the player reports for the track itself: the cover
 	// the plugin published with the snapshot, or the player's own answer over
 	// state.get when the snapshot had none. Only the second costs a round trip,
 	// so Derived still short-circuits it. A nil value contributes nothing.
 	Player *Player
-	// LastFM supplies the track and artist pages, and an image when neither of
-	// the others has one.
+	// LastFM supplies the track and artist pages, and an image when its key has
+	// Pro. It is optional; a nil value or an empty key is a keyless install.
 	LastFM *LastFM
+	// MusicBrainz is the residue catalog and cover source. It is consulted only
+	// when the path identified no provider page and Last.fm did not supply the
+	// pages, or when no earlier source supplied an image. Its cover is
+	// album-level, which is why it comes last.
+	MusicBrainz *MusicBrainz
 }
 
 // Resolve merges the sources for one track, reporting the merged answer through
 // report as it becomes known rather than only once it is complete.
 //
-// report is called once, and twice when the playback path answers: a path the
-// derived source can read is reported before Last.fm is asked, and reported
-// again when the pages arrive. That first report is the whole reason the seam
-// exists. The thumbnail is a parse of the path and costs no request, while the
-// paths that supply one are exactly the paths whose card renders the provider
-// link in place of both Last.fm pages, so waiting for Last.fm would hold a free
-// answer behind a request whose response that card does not use.
+// report is called once, and twice when the playback path answers: the derived
+// thumbnail is reported before any request is made, and reported again when the
+// catalogs answer. That first report is the whole reason the seam exists. The
+// thumbnail is a parse of the path and costs nothing, while the paths that
+// supply one are exactly the paths whose card renders the provider link in
+// place of the catalog pages, so waiting would hold a free answer behind
+// requests whose responses that card does not use.
 //
 // Every call carries a complete merged answer rather than one source's own
 // contribution, so the per-field precedence above holds for each of them and no
-// report can shadow the pages. A path the derived source does not answer is
-// reported once, at the end, because there is nothing to publish before then:
-// the player's cover is merged into that same report. The player stays behind
-// Last.fm for the same reason: it is consulted for every path, and a socket
-// nobody is listening on costs its timeout, so moving it first would charge
+// report can shadow a field an earlier source supplied.
+//
+// Last.fm is asked first because a configured key is the user's choice and its
+// pages are exact. MusicBrainz is the keyless residue: its pages are searched
+// when the path identified no provider page, the player supplied no publishable
+// image, and a page is still missing; its cover is checked when no earlier
+// source supplied an image. Its pages never displace a provider link, and its
+// Cover Art Archive image is album-level, so it comes last. A track MusicBrainz
+// does not recognize simply keeps the fields it already had.
+//
+// A provider track with no image is the one case where the two halves differ:
+// the pages are already the provider's, but the card still has no picture, so
+// the cover half runs and the page half is ignored. That is the residue this
+// lookup exists for, not a request made for a card that was already complete.
+//
+// The player stays behind Last.fm because it is consulted for every path and a
+// socket nobody is listening on costs its timeout; moving it first would charge
 // that timeout to every track to save a round trip on the ones that get an
 // image. A snapshot that already carries the cover pays nothing either way.
 //
-// Last.fm's error is reported alongside the merged answer rather than instead
-// of it, because the two are about different things: the pages depend on
-// Last.fm and the image does not, so a transient failure costs the links rather
-// than the artwork. The caller reports the error and publishes what it was
-// given.
+// Errors are reported alongside the merged answer rather than instead of it,
+// because the two are about different things: a catalog failure costs the links
+// or the image, not both, and what was resolved is still worth publishing. A
+// failure from either catalog is joined into the one error the report carries,
+// so neither is silently swallowed. The caller latches and reports it.
 //
-// A request marked Covered skips Last.fm entirely. The card already has the
-// provider's track and artist links and an image, so the lookup's pages are
-// shadowed and its image is outranked; asking anyway costs a Pro-gated request
-// whose answer nothing renders. The image comes from the derived source when
-// the path has one, otherwise from the snapshot cover, and a Covered request
-// whose image turns out to be unusable falls through to the normal merge rather
-// than publishing nothing.
+// A request marked Covered skips every catalog. The card already has the
+// provider's track and artist links and an image, so the catalogs could change
+// nothing it renders; asking anyway costs a Pro-gated request or a rate-limited
+// search whose answer is discarded. The image comes from the derived source
+// when the path has one, otherwise from the snapshot cover, and a Covered
+// request whose image turns out to be unusable falls through to the normal
+// merge rather than publishing nothing.
 func (r Resolver) Resolve(ctx context.Context, request Request, report func(TrackInfo, error)) {
 	image, hasImage := r.derived(request.Path)
 
@@ -105,18 +136,58 @@ func (r Resolver) Resolve(ctx context.Context, request Request, report func(Trac
 
 	if hasImage {
 		report(TrackInfo{Image: image}, nil)
+	}
+
+	_, hasProviderPage := tracklink.Find(request.Path)
+	var failures []error
+	info := TrackInfo{Image: image}
+
+	if r.LastFM.Enabled() {
 		lastfm, err := r.LastFM.Resolve(ctx, request.Artist, request.Title)
-		report(TrackInfo{Image: image, TrackURL: lastfm.TrackURL, ArtistURL: lastfm.ArtistURL}, err)
-		return
+		if err != nil {
+			failures = append(failures, err)
+		}
+		info.TrackURL, info.ArtistURL, info.Source = lastfm.TrackURL, lastfm.ArtistURL, lastfm.Source
+		if info.Image == "" {
+			info.Image = lastfm.Image
+		}
 	}
 
-	lastfm, err := r.LastFM.Resolve(ctx, request.Artist, request.Title)
-	merged := TrackInfo{Image: lastfm.Image, TrackURL: lastfm.TrackURL, ArtistURL: lastfm.ArtistURL}
-
-	if image := r.playerImage(ctx, request); image != "" {
-		merged.Image = image
+	playerImage := ""
+	if !hasImage {
+		playerImage = r.playerImage(ctx, request)
+		if playerImage != "" {
+			info.Image = playerImage
+		}
 	}
-	report(merged, err)
+
+	needPages := !hasProviderPage && playerImage == "" &&
+		(info.TrackURL == "" || info.ArtistURL == "")
+	needCover := info.Image == ""
+	if r.MusicBrainz != nil && (needPages || needCover) {
+		match, err := r.MusicBrainz.Search(ctx, request.Artist, request.Title)
+		if err != nil {
+			failures = append(failures, err)
+		}
+		if !hasProviderPage {
+			if info.TrackURL == "" && match.TrackURL != "" {
+				info.TrackURL = match.TrackURL
+				info.Source = SourceMusicBrainz
+			}
+			if info.ArtistURL == "" {
+				info.ArtistURL = match.ArtistURL
+			}
+		}
+		if info.Image == "" && match.ReleaseGroup != "" {
+			cover, err := r.MusicBrainz.Cover(ctx, match.ReleaseGroup)
+			if err != nil {
+				failures = append(failures, err)
+			}
+			info.Image = cover
+		}
+	}
+
+	report(info, errors.Join(failures...))
 }
 
 // derived reports the thumbnail the playback path identifies, if any.

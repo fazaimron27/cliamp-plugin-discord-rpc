@@ -26,7 +26,9 @@ Cliamp 1: discord-rpc.lua with transport = "file"
        -> ~/.local/share/cliamp/rpc-state.json
        -> fsnotify watch on the state directory
   -> cliamp-rpcd
-       -> Last.fm track.getInfo
+       -> Last.fm track.getInfo (optional)
+       -> MusicBrainz recording search
+          -> Cover Art Archive front-500
        -> Discord SET_ACTIVITY
 ```
 
@@ -56,6 +58,8 @@ impersonate another. Each payload is a complete playback snapshot:
 - `duration` and `position` in whole seconds
 - `stream`
 - `path`, used only as private local track identity
+- `album_art_url`, the cover Cliamp holds for the track when it has a public
+  one; optional, and published only when its host is allowlisted
 - `plugin_version`, the release that published the snapshot, used only to report
   a mismatched plugin/daemon pairing
 
@@ -71,7 +75,7 @@ the `--check` diagnostic prints too, so the two describe one pairing one way; on
 the running daemon appends the remedy, because only it knows it is running. The
 daemon's own release identity lives in
 `daemon/internal/version`, which the `--version` flag, the startup log, and the
-Last.fm `User-Agent` all read.
+`User-Agent` Last.fm and MusicBrainz read all use.
 
 The subscription request must carry Cliamp's version 2 IPC envelope. Cliamp
 rejects an unversioned frame with a structured `invalid_version` error instead
@@ -246,8 +250,8 @@ cliamp-plugin-discord-rpc/
   the answer, because what to do about being behind depends on which half is
   asking, and only the daemon knows that.
 - `daemon/internal/artwork` merges a track's artwork from the playback path, the
-  cover the snapshot carries (falling back to `state.get`), and Last.fm,
-  reporting the merge in stages and caching the Last.fm half.
+  cover the player carries, Last.fm, and MusicBrainz with the Cover Art
+  Archive, reporting the merge in stages and caching both catalogs.
 - `daemon/internal/tracklink` maps a playback path to the public page it belongs
   to. It holds no network and no dependency beyond the standard library, because
   every value it is handed comes from a provider or a player: it is a refusal
@@ -286,14 +290,24 @@ what stops that document from holding the card indefinitely.
 
 ## Artwork
 
-The card's image is the first of three sources that has one, and they are tried
-in the order of what they cost. The cheapest is derived from the playback path:
-a YouTube video's id names a thumbnail on a host that publishes one, so the
-image arrives with no request at all. Next is the cover the plugin already
-published in the snapshot (`album_art_url`), which costs nothing beyond the
-snapshot the daemon has read. A plugin that omits the field — Cliamp 2.5's Lua
-plugin, or an older build — is asked over `state.get` instead. Last is Last.fm's
-`track.getInfo`, which selects the largest valid HTTPS image it reports.
+The image is chosen by precedence, and the requests that feed it are made in
+cost order. Precedence is the derived thumbnail, then the player's own cover,
+then Last.fm's image, then an album-level Cover Art Archive image. The cheapest
+source is derived from the playback path: a YouTube video's id names a thumbnail
+on a host that publishes one, so the image arrives with no request at all. Next
+is the cover the player holds: the snapshot's `album_art_url` costs nothing
+beyond the snapshot the daemon has read, and only a snapshot without one asks
+`state.get`. A plugin that omits the field — Cliamp 2.5's Lua plugin, or an
+older build — takes that path. The catalogs come last, because each costs a
+request: Last.fm's `track.getInfo` when a key is configured, then MusicBrainz's
+Cover Art Archive `front-500` as the residue.
+
+The player's image outranks both catalogs because it is the track's own cover
+and costs no request. Last.fm outranks MusicBrainz because it is usually the
+exact cover rather than the album's. The player is consulted after Last.fm
+because a socket nobody is listening on costs its whole timeout, and charging
+that to every track would delay the cards that do not need the player; a
+snapshot that already carries the cover pays nothing either way.
 
 The two cheaper sources are gated by their own rules rather than trusted. The
 snapshot cover is already the answer for the track it arrived with, so it needs
@@ -305,8 +319,8 @@ URL's host is one of the two on the allowlist: `i.scdn.co` for Spotify and
 blocklist because a blocklist fails open the moment a provider is added. The
 consequence is deliberate: podcast artwork, whose host is whatever the
 publisher's feed points at, and local artwork, which is a `file://` URL, are
-refused and those tracks fall back to Last.fm. Anything added to the list is a
-host whose URLs are public by construction.
+refused and those tracks fall back to the catalogs. Anything added to the list
+is a host whose URLs are public by construction.
 
 The list is short because the snapshot rarely carries a remote cover. Of
 Cliamp's providers, only Spotify and Mixcloud publish one. The rest either omit
@@ -314,26 +328,31 @@ it or expose it solely through a method Cliamp calls for its own UI, and
 embedded art is a `file://` cache path Discord cannot render. Widening the
 allowlist is therefore a provider change first; guessing a CDN host from a
 provider's public page would put an unverified destination on the card, and
-Last.fm remains the tier for those tracks until a provider emits a real URL.
+MusicBrainz's album-level cover remains the tier for those tracks until a
+provider emits a real URL.
 
 A non-empty snapshot cover that fails those rules is a miss, not a reason to ask
 the player again: the player answers from the same state and would report the
 same value, so the second request would only cost its timeout.
 
-The track's own page and its artist's page come from Last.fm and nowhere else,
-whatever supplied the image. The merge is per field rather than per source for
-exactly that reason: a source that won the image and answered with its own
-result whole would drop both pages, which would cost Spotify and Mixcloud their
-exact track and artist links the moment they gained artwork.
+The track's own page and its artist's page come from a catalog, and the
+provider's page outranks both. Last.fm supplies them when a key resolves the
+track and is asked first. MusicBrainz supplies the recording and artist pages
+when the path identifies no provider page and the pages are still missing. The
+merge is per field rather than per source for exactly that reason: a source that
+won the image and answered with its own result whole would drop the pages, which
+would cost Spotify and Mixcloud their exact track and artist links the moment
+they gained artwork.
 
 A request that already has those two things — the provider's track page, the
-provider's artist route, and an image — skips Last.fm altogether. Nothing the
-lookup could return would render: the provider links outrank both Last.fm pages
-and the image is already known. The decision is a pure parse of the path and a
-check of the snapshot cover, so it costs no request; it is the reason a
-Pro-gated provider is not contacted once per Spotify track. The resolver still
-verifies the image, so a caller that marks a request covered without a
-publishable cover falls back to the normal merge rather than publishing nothing.
+provider's artist route, and an image — skips both catalogs altogether. Nothing
+either lookup could return would render: the provider links outrank both catalog
+pages and the image is already known. The decision is a pure parse of the path
+and a check of the snapshot cover, so it costs no request; it is the reason a
+Pro-gated or rate-limited provider is not contacted once per Spotify track. The
+resolver still verifies the image, so a caller that marks a request covered
+without a publishable cover falls back to the normal merge rather than publishing
+nothing.
 
 Last.fm's response carries the two pages alongside the image, so reading them
 costs no request the artwork did not already make. What a lookup found is
@@ -341,73 +360,88 @@ remembered with an expiry: an entry naming an image is reused for an hour, while
 an answer carrying no image is retried after 30 seconds. A track's artwork does
 not change while it plays, but whether Last.fm could supply it can, so a
 transient miss outlives nothing and the resolver does not accumulate a lookup
-for every track the daemon has ever seen. When every source misses, the image
-falls back to the Discord application asset configured by `--large-image`.
+for every track the daemon has ever seen.
+
+MusicBrainz asks for a little more care. The service allows one request per
+second per IP, so its requests are serialized and paced rather than merely
+issued, and a 503 is retried once after the interval. A search result is cached
+for an hour, a miss for 30 seconds, and cover answers on the same split. A
+search and its cover check share one rate limiter, so a track that needs both
+still costs two paced requests, never two in parallel. A release group with no
+front image is the archive's 404 and not a failure; a 5xx is a failure and is
+reported. When every source misses, the image falls back to the Discord
+application asset configured by `--large-image`.
 
 Lookups run on their own goroutine, and the loop publishes a Listening activity
 as soon as it knows the track — with artwork when the answer is already in hand,
 and again whenever a lookup reports a new one. The loop is the only thing that
 talks to Discord, so a request it waited on would queue every pause, stop, and
-track change behind Last.fm for up to the client's four-second timeout.
+track change behind a catalog for up to the client's four-second timeout.
 
 A lookup therefore reports in stages rather than once at the end, because its
 sources do not cost the same. A playback path the derived source can read is
-reported before Last.fm is asked, so the card carries the thumbnail without
-waiting on a request that, on those paths, changes nothing the card renders:
-the provider link outranks both Last.fm pages. Every report is a complete merged
-answer rather than one source's contribution, so the per-field precedence holds
-between them and no report can shadow the pages. A path the derived source
-cannot read is reported exactly once, at the end — the snapshot cover, when
-there is one, is merged into that report — and the `state.get` fallback is
-consulted after Last.fm so that a socket nobody is listening on charges its
-timeout to the tracks that need Last.fm anyway rather than to every track.
+reported before either catalog is asked, so the card carries the thumbnail
+without waiting on a request that, on those paths, changes nothing the card
+renders: the provider link outranks both catalog pages. Every report is a
+complete merged answer rather than one source's contribution, so the per-field
+precedence holds between them and no report can shadow the pages. A path the
+derived source cannot read is reported exactly once, at the end — the snapshot
+cover, when there is one, is merged into that report — and the `state.get`
+fallback is consulted after Last.fm and before MusicBrainz so that a socket
+nobody is listening on charges its timeout to the tracks that need Last.fm
+anyway rather than to every track.
 
 The community-maintained default Discord application ID is used unless a custom
 ID is supplied through `--app-id`, `CLIAMP_DISCORD_APP_ID`, or
 `plugins.discord-rpc.app_id`.
 
 Last.fm is consulted only when a `lastfm_api_key` is supplied, and the resolver
-returns before any request when it is absent, so a keyless daemon makes no
-Last.fm lookup at all. Neither of the two cheaper sources consults the key, so a
-keyless card still gains both of them; what it loses is the exact track and
-artist pages, and an image for any track whose artwork only Last.fm has. The
-pages are never constructed from the artist and title instead: Last.fm's own
-slug rules fold case and rewrite punctuation, so a built URL is correct for most
-tracks and quietly wrong for the rest, which is the failure `internal/tracklink`
-exists to refuse. The card falls back to a Last.fm search, which needs no key.
+skips it when the key is absent, so a keyless daemon makes no Last.fm lookup at
+all. The other sources need no key, so a keyless card still gains the derived
+thumbnail, the snapshot cover, and — for a music track no provider page covers —
+MusicBrainz's recording and artist pages and an album-level cover. What it loses
+is Last.fm's exact track and artist pages, its image, and any artwork for a
+podcast episode. The catalog pages are never constructed from the artist and
+title: Last.fm's own slug rules fold case and rewrite punctuation, so a built URL
+is correct for most tracks and quietly wrong for the rest, which is the failure
+`internal/tracklink` exists to refuse. MusicBrainz pages come from identifiers
+the search returned, not from a constructed slug. When no exact page exists, the
+card falls back to a MusicBrainz search, which needs no key.
 
 A refusal from Last.fm is reported with Last.fm's own code and message —
 `Last.fm error 33: Pro Required - ...` — whether it arrives in a 200 error
-object or in a non-200 body. Both are read because the status line alone
-cannot tell a refused key from a track with no artwork, and the code is what
-names which it was.
+object or in a non-200 body. Both are read because the status line alone cannot
+tell a refused key from a track with no artwork, and the code is what names
+which it was. The failure costs Last.fm's contribution, not the card: the
+resolver falls through to MusicBrainz and reports the failure beside the answer
+the catalog supplied.
 
 ## Card Links
 
 The title, the artist, and the album art are links when the daemon knows where
 they should point, and the first button is labelled for its destination in both
-its name and its verb: the name so the card never promises Last.fm and then
-opens Spotify, and the verb because only a provider page is a place the track is
-played. A Last.fm page is read rather than played, so it keeps "View on", and no
+its name and its verb: the name so the card never promises one catalog and then
+opens another, and the verb because only a provider page is a place the track is
+played. A catalog page is read rather than played, so it keeps "View on", and no
 song on the card is offered as something to look at. None of this costs a
 request: each URL is either already in the payload or a string parse of it.
 
 The track link is the provider's own page when the playback path identifies one,
-otherwise the Last.fm page from the same lookup that supplied the artwork,
-otherwise nothing — the title is not linked to a search page. The title and the
-artwork share this link, so the artwork is clickable whether the image above it
-is the track's own art or the fallback asset: keying that on "is there album
-art" would leave the artwork inert for everyone without a Last.fm key, and on
-every track Last.fm has no image for.
+otherwise the catalog's exact page when a lookup resolved one, otherwise nothing
+— the title is not linked to a search page. The title and the artwork share this
+link, so the artwork is clickable whether the image above it is the track's own
+art or the fallback asset: keying that on "is there album art" would leave the
+artwork inert for everyone without a key, and on every track the catalogs have no
+image for.
 
 The artwork's *image* has a precedence of its own, which is not this ladder and
 is not the same lookup any more — see § Artwork.
 
-The button falls back one step further, to the Last.fm search, and is dropped
+The button falls back one step further, to a MusicBrainz search, and is dropped
 only when there is no artist and title to search for. It is not withheld from a
 stream: whatever is playing has a name, the search works from a name alone, and
 withholding it made the same stream show a different card depending on whether a
-Last.fm key happened to be configured.
+key happened to be configured.
 
 `internal/tracklink` owns the path-to-URL mapping, and all three of its
 mechanisms are allowlists. A `spotify:track:`, `tidal://track/` or
@@ -430,8 +464,8 @@ in the pipeline: providers do not hand one to a plugin, and `ProviderMeta` never
 crosses that boundary. So the artist links to the provider's own artist search
 for that name when the path identified one **and that provider has a confirmed
 search route** — five of the nine do not, and for those the artist falls
-through to the tiers below — otherwise to the exact artist page when
-Last.fm supplies one, otherwise to Last.fm's search — which makes the artist
+through to the tiers below — otherwise to the exact artist page when a catalog
+supplies one, otherwise to MusicBrainz's search — which makes the artist
 linkable in more cases than the track is, since the last two tiers need neither
 a key nor an id.
 

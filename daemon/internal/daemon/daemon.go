@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg config.Config, w io.Writer) error {
 		logger.Printf("%s", warning)
 	}
 	if cfg.LastFMAPIKey == "" {
-		logger.Printf("Last.fm lookups disabled: plugins.discord-rpc.lastfm_api_key is empty, so only player and provider artwork is available")
+		logger.Printf("Last.fm lookups disabled: plugins.discord-rpc.lastfm_api_key is empty, so MusicBrainz supplies the pages and the residue covers")
 	}
 	go watchReleases(ctx, release.New(), releaseInterval, logger)
 	return run(
@@ -72,8 +72,9 @@ func Run(ctx context.Context, cfg config.Config, w io.Writer) error {
 // a constructor that dials Discord is a wiring nothing can check.
 func newResolver(cfg config.Config) artwork.Resolver {
 	return artwork.Resolver{
-		Derived: tracklink.Artwork,
-		Player:  &artwork.Player{Socket: cfg.CliampSocket},
-		LastFM:  artwork.NewLastFM(cfg.LastFMAPIKey),
+		Derived:     tracklink.Artwork,
+		Player:      &artwork.Player{Socket: cfg.CliampSocket},
+		LastFM:      artwork.NewLastFM(cfg.LastFMAPIKey),
+		MusicBrainz: artwork.NewMusicBrainz(),
 	}
 }

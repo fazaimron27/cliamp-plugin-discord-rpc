@@ -2,8 +2,9 @@ package artwork_test
 
 // This file tests the merge that decides which source supplies each field of a
 // track's artwork. The rule under test is that the image is the first source
-// with one, while the track and artist pages always come from Last.fm: a
-// source that wins the image must not take the pages with it.
+// with one, while the track and artist pages come from the first catalog that
+// has them: a source that wins the image must not take the pages with it, and a
+// provider page must not be displaced by a catalog's.
 
 import (
 	"context"
@@ -55,6 +56,9 @@ func TestResolverAlwaysTakesThePagesFromLastFM(t *testing.T) {
 	}
 	if info.ArtistURL != "https://www.last.fm/music/A" {
 		t.Errorf("ArtistURL = %q; want the Last.fm artist page", info.ArtistURL)
+	}
+	if info.Source != artwork.SourceLastFM {
+		t.Errorf("Source = %q; want %q for the Last.fm page", info.Source, artwork.SourceLastFM)
 	}
 }
 
@@ -439,5 +443,178 @@ func TestResolverCoveredWithoutAnImageFallsBackToLastFM(t *testing.T) {
 				t.Errorf("TrackURL = %q; want the fallback page", info.TrackURL)
 			}
 		})
+	}
+}
+
+// musicBrainzResidue serves one exact search result and one existing front
+// cover, and counts every request it saw. The identifiers are the ones the
+// tests below assert on.
+func musicBrainzResidue(t *testing.T) (resolver *artwork.MusicBrainz, baseURL string, requests *int) {
+	t.Helper()
+	count := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count++
+		if r.Method == http.MethodHead {
+			w.Header().Set("Location", "https://archive.org/download/cover.jpg")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		}
+		_, _ = w.Write([]byte(`{"recordings":[{"id":"00000000-0000-0000-0000-000000000003","score":100,"title":"T","artist-credit":[{"artist":{"id":"00000000-0000-0000-0000-000000000004"}}],"releases":[{"release-group":{"id":"00000000-0000-0000-0000-000000000006","primary-type":"Album"}}]}]}`))
+	}))
+	t.Cleanup(server.Close)
+	return artwork.NewMusicBrainz(
+		artwork.WithMusicBrainzEndpoint(server.URL+"/"),
+		artwork.WithCoverArtEndpoint(server.URL+"/"),
+		artwork.WithMusicBrainzClient(server.Client()),
+		artwork.WithMusicBrainzInterval(0),
+	), server.URL, &count
+}
+
+// A track no provider page covers is the residue this lookup exists for: a
+// keyless install gets the recording and artist pages and an album-level cover
+// from one search and one cover check, and the answer names MusicBrainz so the
+// card's button can say where it goes.
+func TestResolverUsesMusicBrainzForAKeylessResidueTrack(t *testing.T) {
+	musicBrainz, baseURL, requests := musicBrainzResidue(t)
+	resolver := artwork.Resolver{
+		LastFM:      artwork.NewLastFM(""),
+		MusicBrainz: musicBrainz,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: "/music/local.flac", Artist: "A", Title: "T",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if info.TrackURL != "https://musicbrainz.org/recording/00000000-0000-0000-0000-000000000003" {
+		t.Errorf("TrackURL = %q; want the recording page", info.TrackURL)
+	}
+	if info.ArtistURL != "https://musicbrainz.org/artist/00000000-0000-0000-0000-000000000004" {
+		t.Errorf("ArtistURL = %q; want the artist page", info.ArtistURL)
+	}
+	wantCover := baseURL + "/release-group/00000000-0000-0000-0000-000000000006/front-500"
+	if info.Image != wantCover {
+		t.Errorf("Image = %q; want %q", info.Image, wantCover)
+	}
+	if info.Source != artwork.SourceMusicBrainz {
+		t.Errorf("Source = %q; want %q", info.Source, artwork.SourceMusicBrainz)
+	}
+	if *requests != 2 {
+		t.Errorf("requests = %d; want one search and one cover check", *requests)
+	}
+}
+
+// A configured Last.fm key that the provider refuses is a failed lookup, not
+// the end of the card: the resolver still asks MusicBrainz, keeps the pages and
+// cover it finds, and reports the Last.fm failure beside them so the daemon can
+// log it. This is the fall-through #108's error handling exists for.
+func TestResolverFallsThroughToMusicBrainzWhenLastFMFails(t *testing.T) {
+	lastFM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(lastFM.Close)
+	musicBrainz, baseURL, requests := musicBrainzResidue(t)
+
+	resolver := artwork.Resolver{
+		LastFM: artwork.NewLastFM("key",
+			artwork.WithEndpoint(lastFM.URL),
+			artwork.WithHTTPClient(lastFM.Client()),
+		),
+		MusicBrainz: musicBrainz,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: "/music/local.flac", Artist: "A", Title: "T",
+	})
+	if err == nil {
+		t.Fatal("Resolve() error = nil; want the Last.fm refusal reported")
+	}
+	if info.TrackURL == "" || info.ArtistURL == "" {
+		t.Errorf("links = %+v; want the MusicBrainz pages despite the failure", info)
+	}
+	if info.Image != baseURL+"/release-group/00000000-0000-0000-0000-000000000006/front-500" {
+		t.Errorf("Image = %q; want the MusicBrainz cover", info.Image)
+	}
+	if info.Source != artwork.SourceMusicBrainz {
+		t.Errorf("Source = %q; want %q", info.Source, artwork.SourceMusicBrainz)
+	}
+	if *requests != 2 {
+		t.Errorf("requests = %d; want the fallback lookup to run", *requests)
+	}
+}
+
+// A complete card is not a residue. A covered request and a track whose player
+// already supplied a publishable cover both reach the report without asking
+// MusicBrainz at all, which is what keeps the lookup off every track.
+func TestResolverSkipsMusicBrainzWhenTheCardIsAlreadyComplete(t *testing.T) {
+	const cover = "https://i.scdn.co/image/x"
+
+	t.Run("a covered request", func(t *testing.T) {
+		musicBrainz, _, requests := musicBrainzResidue(t)
+		resolver := artwork.Resolver{MusicBrainz: musicBrainz}
+		info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+			Path:        "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+			Artist:      "A",
+			Title:       "T",
+			AlbumArtURL: cover,
+			Covered:     true,
+		})
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		if info.Image != cover {
+			t.Errorf("Image = %q; want the snapshot cover", info.Image)
+		}
+		if *requests != 0 {
+			t.Errorf("MusicBrainz requests = %d; want 0", *requests)
+		}
+	})
+
+	t.Run("the player supplied the cover", func(t *testing.T) {
+		musicBrainz, _, requests := musicBrainzResidue(t)
+		resolver := artwork.Resolver{
+			Player:      playerAnswering(snapshotOf("/music/local.flac", cover)),
+			LastFM:      artwork.NewLastFM(""),
+			MusicBrainz: musicBrainz,
+		}
+		info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+			Path: "/music/local.flac", Artist: "A", Title: "T",
+		})
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		if info.Image != cover {
+			t.Errorf("Image = %q; want the player's cover", info.Image)
+		}
+		if *requests != 0 {
+			t.Errorf("MusicBrainz requests = %d; want 0", *requests)
+		}
+	})
+}
+
+// A provider track with no image is the one residue left on that path: its
+// pages are already the provider's, so MusicBrainz must not displace them, but
+// the card still has no picture and the album-level cover is better than the
+// static asset.
+func TestResolverDoesNotDisplaceAProviderPageWithMusicBrainz(t *testing.T) {
+	const path = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+	musicBrainz, baseURL, requests := musicBrainzResidue(t)
+	resolver := artwork.Resolver{
+		LastFM:      artwork.NewLastFM(""),
+		MusicBrainz: musicBrainz,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: path, Artist: "A", Title: "T",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if info.TrackURL != "" || info.ArtistURL != "" || info.Source != "" {
+		t.Errorf("links = %+v; want the provider's pages untouched", info)
+	}
+	if info.Image != baseURL+"/release-group/00000000-0000-0000-0000-000000000006/front-500" {
+		t.Errorf("Image = %q; want the MusicBrainz cover", info.Image)
+	}
+	if *requests != 2 {
+		t.Errorf("requests = %d; want the cover lookup", *requests)
 	}
 }

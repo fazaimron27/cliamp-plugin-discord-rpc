@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/tracklink"
@@ -112,9 +113,10 @@ type lookup struct {
 	expires time.Time
 }
 
-// TrackInfo is what one Last.fm lookup yields: a public image URL and the
-// public pages for the track and its artist. An empty field means Last.fm
-// supplied nothing usable for it, which is not an error.
+// TrackInfo is what one catalog lookup yields: a public image URL, the public
+// pages for the track and its artist, and which catalog supplied the pages. An
+// empty field means the catalog supplied nothing usable for it, which is not an
+// error.
 //
 // The three arrive together in one response, so reading the two pages costs no
 // request the artwork did not already make. They are comparable, which is how
@@ -123,7 +125,19 @@ type TrackInfo struct {
 	Image     string
 	TrackURL  string
 	ArtistURL string
+	// Source names the catalog TrackURL and ArtistURL came from, so the card's
+	// button can say which service it opens. It is empty when neither page was
+	// supplied, and Last.fm's lookup sets it only when it found pages.
+	Source string
 }
+
+// SourceLastFM and SourceMusicBrainz name the two catalogs that can supply the
+// track and artist pages. The button verb stays "View on", because neither page
+// is a place the track is played.
+const (
+	SourceLastFM      = "Last.fm"
+	SourceMusicBrainz = "MusicBrainz"
+)
 
 // live reports whether an entry is still worth serving. Serving and pruning ask
 // the same question through this one method, so the entry it stops serving is
@@ -138,8 +152,13 @@ type LastFM struct {
 	apiKey   string
 	endpoint string
 	client   *http.Client
-	known    map[string]lookup
 	now      func() time.Time
+
+	// mu guards known. A track change can start a lookup while the previous
+	// track's lookup is still in flight, so two Resolve calls can overlap; the
+	// map is the only shared state they touch.
+	mu    sync.Mutex
+	known map[string]lookup
 }
 
 // Option customizes a Last.fm resolver. The defaults are suitable for normal
@@ -188,6 +207,8 @@ func NewLastFM(apiKey string, options ...Option) *LastFM {
 // retry window, so the URLs ride along on requests that were already going to
 // happen rather than causing new ones.
 func (r *LastFM) remember(key string, info TrackInfo) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.forget()
 	expires := r.now().Add(failureRetry)
 	if info.Image != "" {
@@ -199,7 +220,7 @@ func (r *LastFM) remember(key string, info TrackInfo) {
 // forget drops every lookup that has expired, so the map holds only live
 // entries. It runs on write rather than on a timer because a lookup is the only
 // thing that adds one, and the TTLs keep the map small enough for the scan: only
-// tracks looked up in the last cacheTTL can be present.
+// tracks looked up in the last cacheTTL can be present. The caller holds mu.
 func (r *LastFM) forget() {
 	now := r.now()
 	for key, entry := range r.known {
@@ -219,7 +240,11 @@ func (r *LastFM) Resolve(ctx context.Context, artist, title string) (TrackInfo, 
 		return TrackInfo{}, nil
 	}
 	key := strings.ToLower(strings.TrimSpace(artist) + "\x00" + strings.TrimSpace(title))
-	if entry, ok := r.known[key]; ok && entry.live(r.now()) {
+	r.mu.Lock()
+	entry, ok := r.known[key]
+	live := ok && entry.live(r.now())
+	r.mu.Unlock()
+	if live {
 		return entry.info, nil
 	}
 
@@ -265,8 +290,18 @@ func (r *LastFM) Resolve(ctx context.Context, artist, title string) (TrackInfo, 
 		TrackURL:  lastFMURL(result.Track.URL),
 		ArtistURL: lastFMURL(result.Track.Artist.URL),
 	}
+	if info.TrackURL != "" || info.ArtistURL != "" {
+		info.Source = SourceLastFM
+	}
 	r.remember(key, info)
 	return info, nil
+}
+
+// Enabled reports whether an API key is configured. It is what lets the
+// resolver tell a keyless install from a lookup that found nothing, so it can
+// skip the request and go straight to the keyless catalog.
+func (r *LastFM) Enabled() bool {
+	return r != nil && r.apiKey != ""
 }
 
 // lastFMURL returns raw only when it is a URL this daemon may publish and it

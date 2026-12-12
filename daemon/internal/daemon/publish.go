@@ -27,15 +27,19 @@ func republishKey(state playback.State, info artwork.TrackInfo, links presence.L
 	return state.PresenceKey() + "\x00" + info.Image + "\x00" + links.Key()
 }
 
-// linksFor gathers every public URL a snapshot resolves to: the pages Last.fm
-// reported, and the provider page the playback path identifies.
+// linksFor gathers every public URL a snapshot resolves to: the pages the
+// catalog reported, and the provider page the playback path identifies.
 //
 // The provider half is a pure string parse of a value the daemon already holds,
 // so deriving it here costs nothing and adds no request. A path matching no
 // allowlist yields no provider link at all, which is what keeps a local
 // filename and a credential-bearing stream URL out of the payload.
 func linksFor(state playback.State, info artwork.TrackInfo) presence.Links {
-	links := presence.Links{TrackURL: info.TrackURL, ArtistURL: info.ArtistURL}
+	links := presence.Links{
+		TrackURL:  info.TrackURL,
+		ArtistURL: info.ArtistURL,
+		Source:    info.Source,
+	}
 	link, ok := tracklink.Find(state.Path)
 	if !ok {
 		return links

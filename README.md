@@ -80,7 +80,9 @@ service is a systemd *user* service and needs no root access.
 
 No Discord Developer Portal registration and no Last.fm API key are required. The
 community-maintained Cliamp Discord application is used by default, with its
-static artwork; album artwork through Last.fm is optional.
+static artwork; cover art comes from the player, from provider thumbnails, and
+from MusicBrainz, and an optional Last.fm key adds exact pages and its own
+images.
 
 ## Install v1.13.0 from release
 
@@ -307,7 +309,7 @@ in their own section, and every one of them is optional:
 ```toml
 [plugins.discord-rpc]
 transport = "ipc"      # ipc (default); file is for the Lua plugin on Cliamp 1
-# lastfm_api_key = ""  # a Last.fm key enables exact links and last-resort artwork
+# lastfm_api_key = ""  # optional: exact Last.fm pages and images
 # app_id = ""          # your own Discord application ID
 # state_path = "/home/user/.local/share/cliamp/rpc-state.json"   # file transport only
 ```
@@ -321,7 +323,11 @@ startup, and never again, so restart that half too:
 `systemctl --user restart cliamp-rpcd.service` if it runs as a service, or stop
 and start it if it is running in a terminal. The sections below cover each key.
 
-### Enable Last.fm album artwork and exact links
+### Add exact pages and images with Last.fm (optional)
+
+The card works with no key: MusicBrainz supplies a keyless catalog fallback for
+music tracks, described below. A Last.fm key adds exact Last.fm pages and the
+images Last.fm holds, and is the only source that covers a podcast episode.
 
 Create a Last.fm API key from the
 [API account page](https://www.last.fm/api/account/create), then add it to the
@@ -338,32 +344,43 @@ Since 1 December 2026 Last.fm requires the key's owner to have an active
 **Last.fm Pro** subscription for `track.getInfo`, the method this daemon uses.
 A key without Pro is not a broken setup: `--check` reports
 `Last.fm error 33: Pro Required - ...`, the journal reports the same
-failure, and the card carries on with the player and provider sources below.
+failure, and the card falls through to the keyless sources.
 
-The key does two things, and the card works without it:
+The key adds two things:
 
-- **Exact track and artist pages.** The lookup reports the track's own Last.fm
-  page and its artist's, which the card links to. Without a key those links are
-  left off rather than guessed at: a constructed URL is right most of the time,
-  and a link that opens the wrong page is worse than one that opens nothing.
-- **Artwork for the tracks no other source covers.** A YouTube video's
-  thumbnail, derived from the playback path, and the artwork Cliamp holds for a
-  Spotify or Mixcloud track need no key. What neither covers — a local file, a
-  podcast, a radio stream — takes its image from Last.fm when the key is set,
-  and the community-maintained static Discord asset when it is not.
+- **Exact Last.fm track and artist pages.** The lookup reports the track's own
+  Last.fm page and its artist's, which the card links to.
+- **Artwork for the tracks no other source covers,** including podcast
+  episodes, which MusicBrainz does not catalog.
 
-Where a link cannot be resolved, the card falls back to a Last.fm **search**,
-which needs no key. So without one, a local track still offers a working search
-button and a clickable artist, while a Spotify, YouTube or SoundCloud track is
-linked in full — its page, its artist, and its button all point at that
-service. A Tidal, Yandex Music, Qobuz, NetEase or Mixcloud track keeps its page
-and its button, and leaves the artist to Last.fm — its exact artist page when a
-key resolves one, and the search otherwise.
+Without a key the card still gets:
 
-The lookup is skipped entirely when the provider already supplies both links
-and the card has artwork — most Spotify and YouTube tracks — because Last.fm
-could then change nothing the card renders. A key is contacted only for the
-tracks that still need it.
+- the YouTube thumbnail derived from the playback path;
+- the cover Cliamp holds for a Spotify or Mixcloud track;
+- a MusicBrainz recording and artist page, and an album-level Cover Art Archive
+  image, for a music track no provider page covers — a local file, a radio
+  stream, or a provider that publishes no public cover.
+
+MusicBrainz is matched by artist and title, so an obscure or differently titled
+track may find nothing and the card keeps the static asset. Its cover is the
+album's rather than the track's, which is why the player's own image always wins
+when it can be published.
+
+Where no exact page exists, the track button falls back to a MusicBrainz
+recording search, which needs no key. So without one, a local music track still
+offers a working search button and a clickable artist, while a Spotify, YouTube
+or SoundCloud track is linked in full — its page, its artist, and its button all
+point at that service. A Tidal, Yandex Music, Qobuz, NetEase or Mixcloud track
+keeps its page and its button, and leaves the artist to the catalog — Last.fm's
+exact page when a key resolves one, and MusicBrainz's page or search otherwise.
+
+Both lookups are skipped entirely when the provider already supplies both links
+and the card has artwork — most Spotify and YouTube tracks — because neither
+catalog could then change anything the card renders. A key is contacted only for
+the tracks that still need it.
+
+The terms each service supplies its data under are recorded in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The providers Cliamp offers, and what the card does with each:
 
@@ -372,30 +389,33 @@ The providers Cliamp offers, and what the card does with each:
 | Spotify | from Cliamp | provider page | provider search |
 | YouTube | video thumbnail | provider page | provider search |
 | YouTube Music | video thumbnail | provider page | provider search |
-| SoundCloud | Last.fm | provider page | provider search |
-| Tidal | Last.fm | provider page | Last.fm |
-| Yandex Music | Last.fm | provider page | Last.fm |
-| NetEase | Last.fm | provider page | Last.fm |
-| Mixcloud | from Cliamp | provider page | Last.fm |
-| Local | Last.fm | — | Last.fm |
-| Podcasts | Last.fm | — | Last.fm |
-| Radio | Last.fm | — | Last.fm |
-| Navidrome | Last.fm | — | Last.fm |
-| Lyrion | Last.fm | — | Last.fm |
-| Plex | Last.fm | — | Last.fm |
-| Jellyfin | Last.fm | — | Last.fm |
-| Emby | Last.fm | — | Last.fm |
-| Audiobookshelf | Last.fm | — | Last.fm |
-| Qobuz | Last.fm | provider page | Last.fm |
+| SoundCloud | MusicBrainz | provider page | provider search |
+| Tidal | MusicBrainz | provider page | catalog |
+| Yandex Music | MusicBrainz | provider page | catalog |
+| NetEase | MusicBrainz | provider page | catalog |
+| Mixcloud | from Cliamp | provider page | catalog |
+| Local | MusicBrainz | — | catalog |
+| Podcasts | Last.fm only | — | catalog |
+| Radio | MusicBrainz | — | catalog |
+| Navidrome | MusicBrainz | — | catalog |
+| Lyrion | MusicBrainz | — | catalog |
+| Plex | MusicBrainz | — | catalog |
+| Jellyfin | MusicBrainz | — | catalog |
+| Emby | MusicBrainz | — | catalog |
+| Audiobookshelf | MusicBrainz | — | catalog |
+| Qobuz | MusicBrainz | provider page | catalog |
 
-`from Cliamp` is the artwork Cliamp holds for the track, and `video thumbnail`
-is derived from the video id; neither needs a key. Every other image comes from
-Last.fm when the key is set, and from the community-maintained static asset
-when it is not. In a link column, `Last.fm` is the exact page with a key and the
-search without one, and a dash means that provider's path is published nowhere
-at all: a local file has no public page, a podcast episode and a radio stream
-have no stable identity, and the self-hosted servers resolve their streams
-through URLs that carry a live credential. `Radio` covers Cliamp's
+`from Cliamp` is the cover the snapshot carries, and `video thumbnail` is
+derived from the video id; neither needs a key. `MusicBrainz` means the player's
+own cover when Cliamp can publish it, then Last.fm's image when a key resolves
+one, then an album-level Cover Art Archive image; `Last.fm only` is a podcast
+episode, which MusicBrainz does not catalog. In a link column, `catalog` is
+Last.fm's exact page when a key resolves one, then MusicBrainz's exact page or
+its search, so the artist stays linkable without a key; `provider search` is the
+service's own search for the artist's name. A dash means that provider's path is
+published nowhere at all: a local file has no public page, a podcast episode and
+a radio stream have no stable identity, and the self-hosted servers resolve
+their streams through URLs that carry a live credential. `Radio` covers Cliamp's
 built-in channels as well as your own stations. `YouTube (All)` is Cliamp's
 third YouTube choice and needs no row of its own: it lists every playlist,
 music and video alike, where YouTube and YouTube Music keep to one kind each,
@@ -545,10 +565,10 @@ Once the cause is fixed, `systemctl --user restart cliamp-rpcd.service` picks it
 up. If systemd has given up after repeated failures and left the unit failed,
 clear that first with `systemctl --user reset-failed cliamp-rpcd.service`.
 
-The built-in Application ID is used unless a custom value is supplied. The
-Last.fm API key is optional: without it the card still takes the thumbnail
-derived from a YouTube path and the artwork Cliamp holds for Spotify and
-Mixcloud, and loses only what Last.fm alone can supply.
+The built-in Application ID is used unless a custom value is supplied. Last.fm
+is optional: without a key the card still takes the YouTube thumbnail, the cover
+Cliamp holds for Spotify and Mixcloud, and a MusicBrainz page and album-level
+cover for the music tracks no provider covers.
 
 ### Nothing appears with the file transport
 
@@ -579,9 +599,10 @@ reaches it in `[plugins.discord-rpc]`.
 
 The plugin hands the daemon a complete playback snapshot whenever Cliamp starts,
 changes track, changes playback state, seeks, or quits. The daemon resolves
-album artwork from the playback path, from Cliamp itself, and through Last.fm,
-then updates Discord over its local IPC socket. Cliamp 3 runs the WebAssembly
-plugin; Cliamp 2.x runs the Lua plugin. Both produce the same payload.
+album artwork from the playback path, from Cliamp itself, and through Last.fm
+and MusicBrainz, then updates Discord over its local IPC socket. Cliamp 3 runs
+the WebAssembly plugin; Cliamp 2.x runs the Lua plugin. Both produce the same
+payload.
 
 By default those snapshots travel over Cliamp's IPC broker, and the subscription
 doubles as the liveness signal: pausing or stopping clears activity, and an
