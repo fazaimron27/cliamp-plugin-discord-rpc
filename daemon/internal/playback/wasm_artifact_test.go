@@ -96,8 +96,14 @@ func TestWasmArtifactMatchesTheManifest(t *testing.T) {
 	if got.ID != "discord-rpc" {
 		t.Errorf("artifact ID = %q, want discord-rpc", got.ID)
 	}
-	if len(got.Permissions) != 0 {
-		t.Errorf("artifact requests permissions %v, want none", got.Permissions)
+	// The artifact may lag the source between releases, since it is rebuilt only
+	// in the release commit, so a subset is allowed. It may never request a
+	// permission the source manifest does not declare: that is privilege the
+	// reviewed manifest never granted.
+	for _, permission := range got.Permissions {
+		if !contains(want.Permissions, permission) {
+			t.Errorf("artifact requests %q, which the source manifest does not declare", permission)
+		}
 	}
 	if !sameSet(got.Events, want.Events) {
 		t.Errorf("artifact subscribes to %v, source declares %v", got.Events, want.Events)
