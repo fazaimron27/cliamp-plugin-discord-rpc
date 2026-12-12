@@ -124,9 +124,20 @@ withheld and logged, because a retained publish would replace the last good
 document with one the daemon refuses.
 
 The manifest declares no permissions. `config`, `log`, `ui.message`, `publish`,
-and the read-only `player.get` and `track.get` calls need none, and the plugin
-uses nothing else. Keeping `discord-rpc` as the ID preserves the existing
-`[plugins.discord-rpc]` section and plugin data store across the upgrade.
+`time`, the `store.*` data store, and the read-only `player.get` and `track.get`
+calls need none, and the plugin uses nothing else. Keeping `discord-rpc` as the
+ID preserves the existing `[plugins.discord-rpc]` section and plugin data store
+across the upgrade.
+
+Two commands, `status` and `check`, report from inside Cliamp. They share one
+host reading and print the release, the transport, the current status, whether a
+snapshot is publishable, the last successful publish, and the last error; `check`
+marks each line and ends in a verdict. Every publish attempt folds into one
+record under the `diagnostics` store key. The record is identity-free by
+construction — no title, artist, album, or path — and is written when the verdict
+changes or once a minute, because `playback.state` arrives every second and the
+host replaces the store file atomically on each write. A store write failure is
+logged and never replaces the publish result.
 
 The WebAssembly plugin implements only IPC, so the `file` transport has no
 counterpart there. If `config.toml` still names `transport = "file"`, the guest
