@@ -90,7 +90,7 @@ jobs:
               -ldflags="-s -w" \
               -o "${stage}/cliamp-rpcd" \
               ./daemon/cmd/cliamp-rpcd
-            cp discord-rpc.lua cliamp-rpcd.service install.sh uninstall.sh README.md "${stage}/"
+            cp discord-rpc.lua discord-rpc.wasm cliamp-rpcd.service install.sh uninstall.sh README.md "${stage}/"
             chmod 755 "${stage}/install.sh" "${stage}/uninstall.sh"
             tar \
               --sort=name \
