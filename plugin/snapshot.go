@@ -23,6 +23,8 @@ type snapshot struct {
 	Album         string `json:"album"`
 	Path          string `json:"path"`
 	AlbumArtURL   string `json:"album_art_url"`
+	StreamTitle   string `json:"stream_title"`
+	Live          bool   `json:"live"`
 	Year          int    `json:"year"`
 	Duration      int64  `json:"duration"`
 	Position      int64  `json:"position"`
@@ -40,26 +42,34 @@ type playbackEvent struct {
 	Album       *string  `json:"album"`
 	Path        *string  `json:"path"`
 	AlbumArtURL *string  `json:"album_art_url"`
+	StreamTitle *string  `json:"stream_title"`
+	Live        *bool    `json:"live"`
 	Year        *float64 `json:"year"`
 	Duration    *float64 `json:"duration"`
 	Position    *float64 `json:"position"`
 	Stream      *bool    `json:"stream"`
 }
 
-// playerState is the subset of the player.get answer this plugin needs.
+// playerState is the subset of the player.get answer this plugin needs. The
+// stream title is the live ICY text, which playback.state also carries on a
+// stream but track.change does not.
 type playerState struct {
-	Status   string  `json:"status"`
-	Duration float64 `json:"duration"`
-	Position float64 `json:"position"`
+	Status      string  `json:"status"`
+	Duration    float64 `json:"duration"`
+	Position    float64 `json:"position"`
+	StreamTitle string  `json:"stream_title"`
 }
 
-// trackState is the subset of the track.get answer this plugin needs.
+// trackState is the subset of the track.get answer this plugin needs. Live says
+// the track has no boundary, so a progress bar would be a lie; only track.get
+// reports it, because it depends on the engine.
 type trackState struct {
 	Title       string  `json:"title"`
 	Artist      string  `json:"artist"`
 	Album       string  `json:"album"`
 	Path        string  `json:"path"`
 	AlbumArtURL string  `json:"album_art_url"`
+	Live        bool    `json:"live"`
 	Year        float64 `json:"year"`
 	Stream      bool    `json:"stream"`
 }
@@ -125,6 +135,20 @@ func buildSnapshot(event playbackEvent, forcedStatus string, source fallbackSour
 	if err != nil {
 		return snapshot{}, false, err
 	}
+	streamTitle, err := pick(event.StreamTitle, func() (string, error) {
+		player, err := source.Player()
+		return player.StreamTitle, err
+	})
+	if err != nil {
+		return snapshot{}, false, err
+	}
+	live, err := pick(event.Live, func() (bool, error) {
+		track, err := source.Track()
+		return track.Live, err
+	})
+	if err != nil {
+		return snapshot{}, false, err
+	}
 	stream, err := pick(event.Stream, func() (bool, error) {
 		track, err := source.Track()
 		return track.Stream, err
@@ -161,6 +185,8 @@ func buildSnapshot(event playbackEvent, forcedStatus string, source fallbackSour
 		Album:         album,
 		Path:          path,
 		AlbumArtURL:   publishableAlbumArt(albumArt),
+		StreamTitle:   streamTitle,
+		Live:          live,
 		Year:          int(wholeSeconds(year)),
 		Duration:      wholeSeconds(duration),
 		Position:      wholeSeconds(position),

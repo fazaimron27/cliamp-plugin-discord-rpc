@@ -81,6 +81,71 @@ func TestPresenceUsesFallbacks(t *testing.T) {
 	}
 }
 
+// A stream can carry nothing but its live metadata. That metadata is then the
+// card's one line rather than an "Unknown artist" subtitle, and the empty
+// artist must not be repeated underneath it. A live stream also has no end to
+// count down to, so it gets no timeline even when the engine knows a duration.
+func TestPresenceRendersALiveStreamFromItsMetadata(t *testing.T) {
+	state := playback.State{
+		Status: "playing", Stream: true, Live: true,
+		StreamTitle: "Artist - Song", Duration: 300, Position: 12, StartedAt: 900,
+	}
+	activity := presence.Build(state, presence.Options{LargeImage: "cliamp", LargeText: "Cliamp"}, "", presence.Links{}, time.Unix(1000, 0))
+
+	if activity.Details != "Artist - Song" {
+		t.Errorf("details = %q; want the stream title", activity.Details)
+	}
+	if activity.State != "" {
+		t.Errorf("state = %q; want it omitted rather than repeated or named unknown", activity.State)
+	}
+	if activity.Assets == nil || activity.Assets.LargeText != "Artist - Song" {
+		t.Errorf("assets = %+v; want the stream title as the hover text", activity.Assets)
+	}
+	if activity.Timestamps != nil {
+		t.Errorf("timestamps = %+v; want none for a live stream", activity.Timestamps)
+	}
+}
+
+// A radio station names the track in its row and the current song in its
+// stream title, so the card puts the station in details and the song in state,
+// the same way Cliamp's own now-playing pane does.
+func TestPresenceUsesTheStreamTitleAsTheArtistLine(t *testing.T) {
+	state := playback.State{
+		Status: "playing", Stream: true, Live: true,
+		Title: "Radio One", StreamTitle: "Artist - Song",
+	}
+	activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+
+	if activity.Details != "Radio One" || activity.State != "Artist - Song" {
+		t.Fatalf("activity = %+v; want the station and its song", activity)
+	}
+	if activity.Timestamps != nil {
+		t.Fatalf("timestamps = %+v; want none for a live stream", activity.Timestamps)
+	}
+}
+
+// A finite track still gets its timeline; only a live flag suppresses it, and
+// a zero duration never produces one.
+func TestPresenceTimelineNeedsADurationAndNoLiveFlag(t *testing.T) {
+	tests := []struct {
+		name  string
+		state playback.State
+		want  bool
+	}{
+		{"a finite track", playback.State{Status: "playing", Title: "Track", Duration: 200, StartedAt: 900}, true},
+		{"no duration", playback.State{Status: "playing", Title: "Track"}, false},
+		{"live with a duration", playback.State{Status: "playing", Title: "Track", Duration: 200, StartedAt: 900, Live: true}, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			activity := presence.Build(test.state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+			if got := activity.Timestamps != nil; got != test.want {
+				t.Fatalf("timestamps present = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 // Details are capped at 48 runes and state at 40 for the expanded card, each
 // ending in an ellipsis.
 func TestPresenceTruncatesVisibleTextForExpandedCard(t *testing.T) {

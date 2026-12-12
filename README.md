@@ -611,6 +611,13 @@ plugin on Cliamp v1 can use `transport = "file"` instead, writing a state
 document the daemon watches, with a heartbeat standing in for the connection.
 Nothing is written to disk unless that transport is selected.
 
+Live radio gets its current song from the station's stream metadata. When a
+station row has no track title or artist, that metadata fills the empty line;
+the card follows it as the station changes songs, and a livestream shows no
+progress bar because there is no end to count down to. Cliamp 2.5 exposes
+neither the stream title nor the live flag, so the Lua plugin leaves both out
+and publishes a static track description instead.
+
 The contract behind all of it — the snapshot's fields, the document's schema,
 package responsibilities, and failure behavior — is in
 [Architecture](docs/architecture.md).

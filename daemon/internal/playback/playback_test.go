@@ -11,8 +11,9 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/playback"
 )
 
-// IsPlaying is true only for a playing snapshot that names a title; paused,
-// stopped, and titleless snapshots are all not playing.
+// IsPlaying is true only for a playing snapshot that names a title, or a live
+// stream that names only its stream title; paused, stopped, and titleless
+// snapshots are all not playing.
 func TestPlaybackVisibility(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -23,6 +24,8 @@ func TestPlaybackVisibility(t *testing.T) {
 		{"paused", playback.State{Status: "paused", Title: "Track"}, false},
 		{"stopped", playback.State{Status: "stopped", Title: "Track"}, false},
 		{"no title", playback.State{Status: "playing"}, false},
+		{"live stream with only a stream title", playback.State{Status: "playing", Stream: true, StreamTitle: "Artist - Song"}, true},
+		{"stream title on a non-stream track", playback.State{Status: "playing", StreamTitle: "Artist - Song"}, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -58,6 +61,22 @@ func TestPlaybackPresenceKeyTracksStreamFlag(t *testing.T) {
 	state.Stream = true
 	if got := state.PresenceKey(); got == want {
 		t.Fatal("changed stream flag did not change presence key")
+	}
+}
+
+// A stream's metadata changes without a track change, so the presence key has
+// to follow the title and the live flag or the card would keep the old song.
+func TestPlaybackPresenceKeyTracksStreamMetadata(t *testing.T) {
+	state := playback.State{Status: "playing", Title: "Station", Stream: true, StreamTitle: "Artist - First", StartedAt: 900}
+	want := state.PresenceKey()
+	state.StreamTitle = "Artist - Second"
+	if got := state.PresenceKey(); got == want {
+		t.Fatal("changed stream title did not change presence key")
+	}
+	want = state.PresenceKey()
+	state.Live = true
+	if got := state.PresenceKey(); got == want {
+		t.Fatal("changed live flag did not change presence key")
 	}
 }
 
@@ -152,6 +171,8 @@ func TestPlaybackValidationChecksEveryTextField(t *testing.T) {
 		{"a NUL in the path", func(s *playback.State) { s.Path = "bad\x00path" }},
 		{"an oversized album art URL", func(s *playback.State) { s.AlbumArtURL = strings.Repeat("x", 8193) }},
 		{"a NUL in the album art URL", func(s *playback.State) { s.AlbumArtURL = "bad\x00url" }},
+		{"an oversized stream title", func(s *playback.State) { s.StreamTitle = strings.Repeat("x", 4097) }},
+		{"a NUL in the stream title", func(s *playback.State) { s.StreamTitle = "bad\x00title" }},
 		{"an oversized plugin version", func(s *playback.State) { s.PluginVersion = strings.Repeat("x", 33) }},
 		{"a NUL in the plugin version", func(s *playback.State) { s.PluginVersion = "bad\x00version" }},
 	}
