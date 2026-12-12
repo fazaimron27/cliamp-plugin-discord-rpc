@@ -291,24 +291,57 @@ func TestMusicBrainzRetriesA503Once(t *testing.T) {
 	}
 }
 
+// sendTimes records when the client hands a request to the transport, which is
+// the point pacing controls. Server arrival times are not usable for this: the
+// first request pays connection setup the second does not, so arrival order can
+// narrow the measured gap even when the sends are paced exactly.
+type sendTimes struct {
+	mu    sync.Mutex
+	times []time.Time
+}
+
+func (s *sendTimes) record() {
+	s.mu.Lock()
+	s.times = append(s.times, time.Now())
+	s.mu.Unlock()
+}
+
+func (s *sendTimes) snapshot() []time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]time.Time(nil), s.times...)
+}
+
+// roundTripper records each send and delegates to the test server's transport.
+type roundTripper struct {
+	inner http.RoundTripper
+	sends *sendTimes
+}
+
+func (r roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.sends.record()
+	return r.inner.RoundTrip(req)
+}
+
 // Requests are paced, not merely issued: MusicBrainz allows one per second per
-// IP, and two tracks can overlap in the daemon. The clock here is real, so the
-// assertion is a lower bound on the gap, which load can only widen.
+// IP, and two tracks can overlap in the daemon. The sends are measured at the
+// transport, where pacing acts; the tolerance covers the small scheduling
+// difference between the two calls, which load can widen by a few milliseconds
+// but never by the whole interval.
 func TestMusicBrainzPacesTwoRequests(t *testing.T) {
 	const interval = 40 * time.Millisecond
-	var mu sync.Mutex
-	var times []time.Time
+	const tolerance = 5 * time.Millisecond
+	sends := &sendTimes{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		times = append(times, time.Now())
-		mu.Unlock()
 		_, _ = w.Write([]byte(`{"recordings":[]}`))
 	}))
 	t.Cleanup(server.Close)
 
+	client := server.Client()
+	client.Transport = roundTripper{inner: client.Transport, sends: sends}
 	resolver := NewMusicBrainz(
 		WithMusicBrainzEndpoint(server.URL+"/"),
-		WithMusicBrainzClient(server.Client()),
+		WithMusicBrainzClient(client),
 		WithMusicBrainzInterval(interval),
 	)
 	for _, title := range []string{"One", "Two"} {
@@ -316,13 +349,12 @@ func TestMusicBrainzPacesTwoRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mu.Lock()
-	defer mu.Unlock()
+	times := sends.snapshot()
 	if len(times) != 2 {
 		t.Fatalf("requests = %d; want 2", len(times))
 	}
-	if gap := times[1].Sub(times[0]); gap < interval {
-		t.Errorf("gap = %v; want at least %v between requests", gap, interval)
+	if gap := times[1].Sub(times[0]); gap < interval-tolerance {
+		t.Errorf("gap = %v; want at least %v between sends", gap, interval-tolerance)
 	}
 }
 
