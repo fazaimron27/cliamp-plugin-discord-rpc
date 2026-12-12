@@ -1,13 +1,15 @@
 # Building from source
 
-This is the developer path: it builds Cliamp and the daemon from checkouts
-instead of downloading a release archive. For a normal installation, the
-[README](../README.md) is shorter and needs no Go toolchain.
+This is the developer path: it builds Cliamp, the daemon, and the WebAssembly
+plugin from checkouts instead of downloading a release archive. For a normal
+installation, the [README](../README.md) is shorter and needs no Go toolchain.
 
 ## Requirements
 
 - Git and Go 1.26.5 or newer to build Cliamp from its official `main` branch.
+- Go 1.26 or newer to build the WebAssembly plugin.
 - Go 1.25 or newer to build the daemon.
+- Cliamp 3 on `PATH` for `plugins build`, `plugins check`, and `plugins test`.
 
 ## Build Cliamp from main
 
@@ -19,11 +21,14 @@ pub/sub API.
 git clone --branch main --single-branch \
   https://github.com/bjarneo/cliamp.git cliamp-main
 cd cliamp-main
-go test ./ipc ./luaplugin
 go build -o cliamp .
 install -Dm755 ./cliamp ~/.local/bin/cliamp
 cd ..
 ```
+
+`main` is Cliamp 3, which loads WebAssembly plugins. The v2.x line loads the
+Lua plugin and is covered by the README's
+[Compatibility](../README.md#compatibility) section.
 
 Close any running Cliamp process before replacing its executable, then start it
 again after installing and trusting the plugin.
@@ -31,10 +36,10 @@ again after installing and trusting the plugin.
 Confirm that your shell resolves the new binary with `command -v cliamp`. If it
 still finds an older `cliamp`, that binary is what the daemon will talk to.
 
-A Cliamp build without the pub/sub API can still run this project, over the
+A Cliamp v1 build without the pub/sub API can still run the Lua plugin, over the
 `file` transport; the README's
 [Choose the playback transport](../README.md#choose-the-playback-transport)
-covers that setting.
+covers that setting. The WebAssembly plugin needs Cliamp 3 and always uses IPC.
 
 ## Build the daemon
 
@@ -47,19 +52,60 @@ go vet ./...
 go build -o cliamp-rpcd ./daemon/cmd/cliamp-rpcd
 ```
 
+## Build the WebAssembly plugin
+
+The plugin source lives in `plugin/`. It is a separate Go module so its WASI
+build does not drag the daemon's dependencies into the guest.
+
+```sh
+cd plugin
+go test ./...
+go vet ./...
+cd ..
+cliamp plugins build plugin
+cliamp plugins check plugin/discord-rpc.wasm
+cliamp plugins test plugin/discord-rpc.wasm
+cp plugin/discord-rpc.wasm .
+```
+
+`plugins build` compiles the guest and embeds `plugin.json` and `setup.json` in
+the custom sections Cliamp reads. The root `discord-rpc.wasm` is the artifact
+users install; the copy under `plugin/` is build output and is ignored by Git.
+Commit the root file with the source so `cliamp plugins install
+fazaimron27/cliamp-plugin-discord-rpc` can fetch it.
+
+The port keeps the Lua plugin because Cliamp 2.x still loads it.
+`discord-rpc.lua` and `plugin/` produce the same snapshot; change both when the
+payload or the announcement changes.
+
 ## Install the source checkout
+
+On Cliamp 3, install the WebAssembly file:
+
+```sh
+install -Dm644 ./discord-rpc.wasm ~/.config/cliamp/plugins/discord-rpc.wasm
+cliamp plugins trust discord-rpc
+```
+
+On Cliamp 2.x, install the Lua file instead:
 
 ```sh
 install -Dm644 ./discord-rpc.lua ~/.config/cliamp/plugins/discord-rpc.lua
 cliamp plugins trust discord-rpc
+```
+
+Then install the daemon half:
+
+```sh
 install -Dm755 ./cliamp-rpcd ~/.local/bin/cliamp-rpcd
 install -Dm644 ./cliamp-rpcd.service ~/.config/systemd/user/cliamp-rpcd.service
 systemctl --user daemon-reload
 ```
 
-Restart Cliamp after installing the Lua plugin. When you edit that file later,
-run `cliamp plugins trust discord-rpc` again to approve its new hash, then
-restart Cliamp.
+Restart Cliamp after installing the plugin. When you rebuild or edit the plugin
+later, approve its new hash again with `cliamp plugins trust discord-rpc`, then
+restart Cliamp. On Cliamp 3, `cliamp plugins reload discord-rpc` replaces the
+code in a running player after the new file is approved.
 
 To remove a source deployment, run the repository's uninstaller from the same
 checkout or specify the matching custom directories:
@@ -70,15 +116,24 @@ checkout or specify the matching custom directories:
 
 ## Tests
 
-`go test ./...` runs the suite. Two things about it are worth knowing before you
-trust a green run:
+`go test ./...` runs the daemon suite. Three things about it are worth knowing
+before you trust a green run:
 
 - The Lua contract tests need `luajit` and **skip without it**, so a local
-  `go test ./...` can pass with the plugin half unrun. `CLIAMP_REQUIRE_LUA=1`
+  `go test ./...` can pass with the Lua half unrun. `CLIAMP_REQUIRE_LUA=1`
   turns that skip into a failure:
 
   ```sh
   CLIAMP_REQUIRE_LUA=1 go test -race ./...
+  ```
+
+- The WebAssembly plugin is a separate module, so the daemon's `./...` does not
+  reach it. Run its snapshot and manifest tests directly:
+
+  ```sh
+  cd plugin
+  go test ./...
+  go vet ./...
   ```
 
 - The tests are laid out by one rule, and which package a test is written as is
@@ -89,18 +144,25 @@ trust a green run:
 CI runs the same things you would: `test -z "$(gofmt -l .)"`,
 `shellcheck -s sh install.sh uninstall.sh`, `luacheck discord-rpc.lua`,
 `go vet ./...`, `go build ./daemon/cmd/cliamp-rpcd`, and `go test -race ./...`
-with `CLIAMP_REQUIRE_LUA=1` set. `luajit` and `luacheck` are not on every
-machine, so install them before a local run means as much as CI's.
+with `CLIAMP_REQUIRE_LUA=1` set, plus the plugin module's tests and a
+`GOOS=wasip1` build. `luajit` and `luacheck` are not on every machine, so
+install them before a local run means as much as CI's.
 
 ## Release pins
 
-The release version is written into more than one file — the plugin's `VERSION`,
+The release version is written into more than one file — the Lua plugin's
+`VERSION`, the WebAssembly plugin's `pluginVersion` and `plugin.json`,
 `install.sh` twice, the README, the release workflow, and this document.
-`daemon/internal/version/release_test.go` reads them and fails when one disagrees
-with `version.Number`, because a stale pin in `install.sh` ships an archive whose
-bundled installer downloads the previous daemon. It scans the two documentation
-files by name, so a version pinned in a *new* file needs adding to that list, or
-it is a pin nothing checks.
+`daemon/internal/version/release_test.go` reads them and fails when one
+disagrees with `version.Number`, because a stale pin in `install.sh` ships an
+archive whose bundled installer downloads the previous daemon. It scans the two
+documentation files by name, so a version pinned in a *new* file needs adding to
+that list, or it is a pin nothing checks.
+
+The committed `discord-rpc.wasm` carries the same manifest. A daemon test reads
+its embedded `cliamp` custom section and fails when the artifact's ID, version,
+events, or permissions drift from the source. Rebuild and recopy the artifact
+whenever `plugin/plugin.json` changes.
 
 ## Comment convention
 

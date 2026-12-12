@@ -1,45 +1,54 @@
 # Architecture
 
-Cliamp Discord RPC is split into a sandboxed Lua plugin and a native Go daemon.
-The plugin observes playback events and hands playback snapshots to the daemon,
-which owns Discord IPC and optional Last.fm requests. Two transports carry those
-snapshots, and the daemon treats them alike: its subscription and its state-file
-watch both deliver the same playback snapshots, so nothing downstream knows
-which one is in use.
+Cliamp Discord RPC is split into a sandboxed plugin and a native Go daemon. The
+plugin observes playback events and hands playback snapshots to the daemon,
+which owns Discord IPC and optional Last.fm requests. Cliamp 3 runs the
+WebAssembly plugin; Cliamp 2.x runs the Lua plugin. Both emit the same snapshot
+on the same retained IPC topic, so nothing downstream knows which one is
+installed.
+
+Two transports carry those snapshots. The default is Cliamp's IPC broker, shared
+by both plugin forms. The Lua plugin can also write a state document for Cliamp
+v1 builds, which predate the retained pub/sub API; the daemon treats both
+transports alike, so nothing downstream knows which one is in use.
 
 ## Data Flow
 
 ```text
-Cliamp events
-  -> discord-rpc.lua                  transport: ipc (default) or file
-       ipc:   p:publish("playback", snapshot, {retain = true})
-              -> Cliamp in-memory event broker
-              -> ~/.config/cliamp/cliamp.sock subscription
-       file:  cliamp.fs.write(the snapshot as a document)
-              -> ~/.local/share/cliamp/rpc-state.json
-              -> fsnotify watch on the state directory
+Cliamp 3: discord-rpc.wasm
+  -> publish("playback", snapshot, retain = true)
+Cliamp 2: discord-rpc.lua
+  -> p:publish("playback", snapshot, {retain = true})
+       -> Cliamp in-memory event broker
+       -> ~/.config/cliamp/cliamp.sock subscription
+Cliamp 1: discord-rpc.lua with transport = "file"
+       -> cliamp.fs.write(the snapshot as a document)
+       -> ~/.local/share/cliamp/rpc-state.json
+       -> fsnotify watch on the state directory
   -> cliamp-rpcd
        -> Last.fm track.getInfo
        -> Discord SET_ACTIVITY
 ```
 
-The root-level `discord-rpc.lua` file is also the repository entrypoint required
-by Cliamp's `cliamp-plugin-<name>` install-source convention. The `ipc`
-transport requires the retained plugin event pub/sub API merged into Cliamp's
-official `main` branch in
+The root-level `discord-rpc.wasm` is the entrypoint Cliamp 3 installs from this
+repository; `discord-rpc.lua` remains the Cliamp 2.x entrypoint. Each release
+line resolves the `cliamp-plugin-<name>` install source to the file its loader
+reads. The `ipc` transport requires the retained plugin event pub/sub API merged
+into Cliamp's official `main` branch in
 [`f373776d`](https://github.com/bjarneo/cliamp/commit/f373776d).
 
-The `file` transport asks nothing of Cliamp beyond `cliamp.fs`, so this release
-also serves builds that predate the pub/sub API. It is not a legacy-only path:
-it is a second transport for the same plugin, selected by the same
-`plugins.discord-rpc.transport` key that the daemon reads, so one setting moves
-both halves. Neither half needs to be told what the other chose.
+The `file` transport is the Lua plugin's Cliamp v1 path: it asks nothing of
+Cliamp beyond `cliamp.fs`. It is not a legacy-only code path in the daemon, and
+it is still selected by the same `plugins.discord-rpc.transport` key the daemon
+reads, so one setting moves both halves. The WebAssembly plugin does not
+implement it: Cliamp 3 always has the pub/sub API, and the port publishes only
+over IPC.
 
 ## Pub/Sub Contract
 
 The plugin publishes the exact topic `plugin.discord-rpc.playback`. Cliamp
-constructs that namespace from the installed plugin filename, so Lua code cannot
-impersonate another plugin. Each payload is a complete playback snapshot:
+constructs that namespace from the plugin's registered ID, so one plugin cannot
+impersonate another. Each payload is a complete playback snapshot:
 
 - `status`: `playing`, `paused`, or `stopped`
 - `title`, `artist`, and `album`
@@ -96,12 +105,32 @@ re-anchoring a real track change causes. Snapshots whose positions match natural
 progression preserve the timeline; a track change, resume, or position jump
 creates a new anchor.
 
+## WebAssembly Plugin
+
+`plugin/` is a Go 1.26 WASI reactor built with Cliamp's ABI 1 SDK. It subscribes
+to the same five events the Lua plugin does — `app.start`, `track.change`,
+`playback.state`, `player.seek`, and `app.quit` — and produces the same document
+`State` accepts. A field an event carries wins; a field it omits is read from
+`player.get` or `track.get`, once per snapshot. A snapshot without a status is
+withheld and logged, because a retained publish would replace the last good
+document with one the daemon refuses.
+
+The manifest declares no permissions. `config`, `log`, `ui.message`, `publish`,
+and the read-only `player.get` and `track.get` calls need none, and the plugin
+uses nothing else. Keeping `discord-rpc` as the ID preserves the existing
+`[plugins.discord-rpc]` section and plugin data store across the upgrade.
+
+The WebAssembly plugin implements only IPC, so the `file` transport has no
+counterpart there. If `config.toml` still names `transport = "file"`, the guest
+logs an error and publishes nothing rather than leave the daemon waiting on a
+document. Cliamp 3 users remove that v1-era key and take the IPC default.
+
 ## State File Contract
 
-The `file` transport writes one JSON document at
-`~/.local/share/cliamp/rpc-state.json` (`plugins.discord-rpc.state_path`
-overrides the path). It carries the same playback snapshot the pub/sub payload
-does, with two additions and one rule:
+The `file` transport is the Lua plugin's Cliamp v1 path. It writes one JSON
+document at `~/.local/share/cliamp/rpc-state.json`
+(`plugins.discord-rpc.state_path` overrides the path). It carries the same
+playback snapshot the pub/sub payload does, with two additions and one rule:
 
 - `updated_at` is the snapshot's change time, and it moves only when the
   playback fields do. It becomes the snapshot's observation time, which is what
@@ -162,7 +191,16 @@ cliamp-plugin-discord-rpc/
 │       ├── tracklink/
 │       └── version/
 ├── docs/
+├── plugin/
+│   ├── go.mod
+│   ├── main_wasip1.go
+│   ├── plugin.json
+│   ├── setup.json
+│   ├── snapshot.go
+│   ├── snapshot_test.go
+│   └── sdk/
 ├── discord-rpc.lua
+├── discord-rpc.wasm
 ├── install.sh
 ├── uninstall.sh
 ├── cliamp-rpcd.service
@@ -403,18 +441,28 @@ to see, and that choice is the whole rule:
 - the **package itself** (`playback`) is for a test whose subject has no public
   surface at all, such as a value the API deliberately does not report.
 
-The plugin is half the shipped surface and none of it is Go, so the payload
-contract above is enforced by running the real `discord-rpc.lua` against a stub
-of Cliamp's plugin API and holding what it publishes to `playback.State`. The
-harness is `daemon/internal/playback/testdata/lua`, driven by
+The plugins are half the shipped surface. The Lua half is enforced by running
+the real `discord-rpc.lua` against a stub of Cliamp's plugin API and holding
+what it publishes to `playback.State`. The harness is
+`daemon/internal/playback/testdata/lua`, driven by
 `daemon/internal/playback/lua_contract_test.go`, which asserts that the published
 keys are exactly the ones the daemon accepts, that nothing the daemon would
 reject is published, and that a scenario publishing nothing is caught rather
 than passing vacuously. A field renamed on either side of the Lua/Go boundary
 fails there.
 
-Those tests need `luajit` and skip without it, so a local `go test ./...` can
+The WebAssembly half is a nested Go module, so the daemon's `./...` does not
+reach it. `plugin/snapshot_test.go` holds the same key set, the event-versus-
+player precedence, and the withhold rules against `buildSnapshot`, which has no
+host calls. A daemon test reads the committed `discord-rpc.wasm` and its
+embedded `cliamp` custom section, so the artifact cannot drift from
+`plugin.json` without failing the suite. The guest itself is compiled by CI with
+`GOOS=wasip1`, which catches an ABI or SDK import break without installing
+Cliamp.
+
+The Lua tests need `luajit` and skip without it, so a local `go test ./...` can
 pass with them unrun. CI installs `luajit` and sets `CLIAMP_REQUIRE_LUA`, which
 turns that skip into a failure, so the suite cannot pass by skipping there.
-`luacheck` lints the shipped plugin in the same job, configured by
-`.luacheckrc`.
+`luacheck` lints the shipped Lua plugin in the same job, configured by
+`.luacheckrc`. The WebAssembly module is tested in its own step:
+`cd plugin && go test ./...`.

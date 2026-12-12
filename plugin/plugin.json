@@ -1,0 +1,14 @@
+{
+  "abi": 1,
+  "id": "discord-rpc",
+  "name": "Discord RPC",
+  "version": "1.12.1",
+  "description": "Publish playback snapshots for the cliamp-rpcd Discord bridge.",
+  "events": [
+    "app.start",
+    "track.change",
+    "playback.state",
+    "player.seek",
+    "app.quit"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "intro": "Publish playback to the cliamp-rpcd daemon for Discord Rich Presence.",
+  "needs": [
+    "The cliamp-rpcd daemon",
+    "The Discord desktop client, signed in"
+  ],
+  "next": "Play a track, then run cliamp-rpcd --check."
+}
