@@ -9,6 +9,7 @@ package version_test
 // the guard silently.
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,6 +82,29 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 		}
 		if match[1] != number {
 			t.Fatalf("discord-rpc.lua VERSION = %q, want %q", match[1], number)
+		}
+	})
+
+	t.Run("wasm plugin source", func(t *testing.T) {
+		source := repoFile(t, filepath.Join("plugin", "snapshot.go"))
+		match := regexp.MustCompile(`(?m)^const pluginVersion = "([^"]+)"`).FindStringSubmatch(source)
+		if match == nil {
+			t.Fatal("plugin/snapshot.go declares no pluginVersion")
+		}
+		if match[1] != number {
+			t.Fatalf("plugin/snapshot.go pluginVersion = %q, want %q", match[1], number)
+		}
+	})
+
+	t.Run("wasm plugin manifest", func(t *testing.T) {
+		var manifest struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal([]byte(repoFile(t, filepath.Join("plugin", "plugin.json"))), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		if manifest.Version != number {
+			t.Fatalf("plugin/plugin.json version = %q, want %q", manifest.Version, number)
 		}
 	})
 
