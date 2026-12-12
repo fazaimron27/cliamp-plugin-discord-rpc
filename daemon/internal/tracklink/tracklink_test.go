@@ -33,7 +33,16 @@ var refusedPaths = []struct {
 	{"yandex with no id", "yandex:track:"},
 	{"yandex with a non-numeric id", "yandex:track:abc"},
 	{"yandex with an album suffix is refused", "yandex:track:123:456"},
+	{"qobuz with no id", "qobuz://track/"},
+	{"qobuz with a non-numeric id", "qobuz://track/abc"},
+	{"qobuz with a query suffix", "qobuz://track/123?x=1"},
+	{"qobuz with a path traversal", "qobuz://track/../../../evil"},
 	{"lyrion is self-hosted", "lyrion://track/12345"},
+	{"ibroadcast is a private library", "ibroadcast://track/12345"},
+	{"telegram is chat-internal", "telegram:123456789:42"},
+	{"plex is a private server", "plex:track:server-id:12345"},
+	{"plex stream carries a token", "plex:track:server-id:12345?X-Plex-Token=secret"},
+	{"plugin guest id has no public page", "plugin://guest/spotify%3Atrack%3Aabc"},
 	{"netease with a non-numeric id", "https://music.163.com/#/song?id=abc"},
 	{"netease with no id", "https://music.163.com/#/song"},
 	{"netease album page is not a track", "https://music.163.com/#/album?id=12345"},
@@ -184,7 +193,8 @@ func TestFindNeverPublishesACredentialSubstring(t *testing.T) {
 
 // TestFindTranslatesOpaqueURIs covers the translation mechanism: a URI with no
 // public form of its own — spotify:track:<id>, tidal://track/<id>,
-// yandex:track:<id> — is translated into one after its id is checked.
+// yandex:track:<id>, qobuz://track/<id> — is translated into one after its id
+// is checked.
 func TestFindTranslatesOpaqueURIs(t *testing.T) {
 	cases := []struct {
 		name string
@@ -210,6 +220,11 @@ func TestFindTranslatesOpaqueURIs(t *testing.T) {
 			name: "yandex track",
 			path: "yandex:track:12345678",
 			want: Link{Provider: "Yandex Music", URL: "https://music.yandex.ru/track/12345678"},
+		},
+		{
+			name: "qobuz track",
+			path: "qobuz://track/123456789",
+			want: Link{Provider: "Qobuz", URL: "https://play.qobuz.com/track/123456789"},
 		},
 	}
 	for _, testCase := range cases {
@@ -473,6 +488,7 @@ var linkablePaths = []struct {
 	{"youtube music watch", "https://music.youtube.com/watch?v=dQw4w9WgXcQ"},
 	{"tidal track", "tidal://track/123456789"},
 	{"yandex track", "yandex:track:12345678"},
+	{"qobuz track", "qobuz://track/123456789"},
 	{"netease song", "https://music.163.com/#/song?id=17241424"},
 	{"soundcloud page", "https://soundcloud.com/artist/song"},
 	{"mixcloud page", "https://www.mixcloud.com/artist/show"},
@@ -488,6 +504,7 @@ var routeLessProviders = map[string]string{
 	yandexName:   "no search route confirmed; the artist falls back to Last.fm",
 	neteaseName:  "no search route confirmed; the artist falls back to Last.fm",
 	mixcloudName: "no search route confirmed; the artist falls back to Last.fm",
+	qobuzName:    "no search route confirmed; the artist falls back to Last.fm",
 }
 
 // TestEveryLinkableProviderHasAnArtistRoute is the guard that closes the one

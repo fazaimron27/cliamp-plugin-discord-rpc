@@ -38,6 +38,7 @@ const (
 	youtubeMusicName = "YouTube Music"
 	tidalName        = "Tidal"
 	yandexName       = "Yandex Music"
+	qobuzName        = "Qobuz"
 	neteaseName      = "NetEase"
 	soundcloudName   = "SoundCloud"
 	mixcloudName     = "Mixcloud"
@@ -46,6 +47,7 @@ const (
 	spotifyEpisodePrefix = "spotify:episode:"
 	tidalTrackPrefix     = "tidal://track/"
 	yandexTrackPrefix    = "yandex:track:"
+	qobuzTrackPrefix     = "qobuz://track/"
 
 	youtubeHost      = "youtube.com"
 	youtubeMusicHost = "music.youtube.com"
@@ -146,6 +148,7 @@ var uriTranslations = []struct {
 	{spotifyEpisodePrefix, spotifyName, "https://open.spotify.com/episode/%s", isSpotifyID},
 	{tidalTrackPrefix, tidalName, "https://tidal.com/browse/track/%s", isNumericID},
 	{yandexTrackPrefix, yandexName, "https://music.yandex.ru/track/%s", isNumericID},
+	{qobuzTrackPrefix, qobuzName, "https://play.qobuz.com/track/%s", isNumericID},
 }
 
 // fromURIPrefix translates a provider URI into its public page. The id is
@@ -183,10 +186,11 @@ func isSpotifyID(id string) bool {
 	return true
 }
 
-// isNumericID reports whether id is a bare Tidal or Yandex identifier, which
-// are decimal. It is also what refuses the ":albumId" suffix a Yandex path can
-// carry: client.plainID strips that from *like* ids and toPlaylistTracks never
-// applies it, so a colon can reach the path, and a colon is not a digit.
+// isNumericID reports whether id is a bare Tidal, Yandex or Qobuz identifier,
+// which are decimal. It is also what refuses the ":albumId" suffix a Yandex
+// path can carry: client.plainID strips that from *like* ids and
+// toPlaylistTracks never applies it, so a colon can reach the path, and a colon
+// is not a digit.
 func isNumericID(id string) bool {
 	if id == "" {
 		return false
