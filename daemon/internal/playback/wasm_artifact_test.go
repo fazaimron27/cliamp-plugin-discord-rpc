@@ -3,7 +3,9 @@ package playback_test
 // This file holds the committed WebAssembly artifact to the manifest the
 // source declares. Cliamp reads the `cliamp` custom section before it runs the
 // guest, so a stale artifact is installed as whatever it says there, not as
-// what plugin/plugin.json says now.
+// what plugin/plugin.json says now. The artifact is rebuilt only in a release
+// commit, so it may lag the source between releases: its permissions must be a
+// subset of the source's, never a permission plugin.json did not declare.
 
 import (
 	"encoding/binary"
@@ -96,10 +98,6 @@ func TestWasmArtifactMatchesTheManifest(t *testing.T) {
 	if got.ID != "discord-rpc" {
 		t.Errorf("artifact ID = %q, want discord-rpc", got.ID)
 	}
-	// The artifact may lag the source between releases, since it is rebuilt only
-	// in the release commit, so a subset is allowed. It may never request a
-	// permission the source manifest does not declare: that is privilege the
-	// reviewed manifest never granted.
 	for _, permission := range got.Permissions {
 		if !contains(want.Permissions, permission) {
 			t.Errorf("artifact requests %q, which the source manifest does not declare", permission)
