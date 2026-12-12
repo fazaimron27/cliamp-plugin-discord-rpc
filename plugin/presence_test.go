@@ -92,7 +92,8 @@ func TestTogglePresenceStopsWhenTheFlagCannotBeStored(t *testing.T) {
 }
 
 // A hidden plugin drops every playback event, and a visible one publishes each
-// event; a flag that cannot be read is an error rather than a guess.
+// event. A flag that cannot be read publishes anyway and reports the read error
+// as a warning, because a broken store must not silence the card.
 func TestPublishUnlessHidden(t *testing.T) {
 	publish := func(calls *int) func() error {
 		return func() error {
@@ -103,24 +104,48 @@ func TestPublishUnlessHidden(t *testing.T) {
 
 	visible := &fakePresenceHost{}
 	calls := 0
-	suppressed, err := publishUnlessHidden(visible, publish(&calls))
-	if err != nil || suppressed || calls != 1 {
-		t.Fatalf("visible: suppressed = %v, err = %v, calls = %d", suppressed, err, calls)
+	suppressed, warning, err := publishUnlessHidden(visible, publish(&calls))
+	if err != nil || warning != nil || suppressed || calls != 1 {
+		t.Fatalf("visible: suppressed = %v, warning = %v, err = %v, calls = %d", suppressed, warning, err, calls)
 	}
 
 	hidden := &fakePresenceHost{hidden: true}
 	calls = 0
-	suppressed, err = publishUnlessHidden(hidden, publish(&calls))
-	if err != nil || !suppressed || calls != 0 {
-		t.Fatalf("hidden: suppressed = %v, err = %v, calls = %d", suppressed, err, calls)
+	suppressed, warning, err = publishUnlessHidden(hidden, publish(&calls))
+	if err != nil || warning != nil || !suppressed || calls != 0 {
+		t.Fatalf("hidden: suppressed = %v, warning = %v, err = %v, calls = %d", suppressed, warning, err, calls)
 	}
 
 	broken := &fakePresenceHost{hiddenErr: errors.New("store unavailable")}
 	calls = 0
-	if _, err := publishUnlessHidden(broken, publish(&calls)); err == nil {
-		t.Fatal("a failed flag read published anyway")
+	suppressed, warning, err = publishUnlessHidden(broken, publish(&calls))
+	if err != nil || suppressed || calls != 1 {
+		t.Fatalf("broken: suppressed = %v, warning = %v, err = %v, calls = %d", suppressed, warning, err, calls)
 	}
-	if calls != 0 {
-		t.Fatalf("published %d time(s) after a failed flag read", calls)
+	if warning == nil || warning.Error() != "store unavailable" {
+		t.Fatalf("warning = %v, want the store error", warning)
+	}
+}
+
+// A per-second event stream must not repeat one store failure, but the same
+// failure after a successful read is new again.
+func TestPresenceWarnerLatchesDistinctFailures(t *testing.T) {
+	var warner presenceWarner
+	first := errors.New("store unavailable")
+
+	if !warner.note(first) {
+		t.Fatal("the first failure was suppressed")
+	}
+	if warner.note(first) {
+		t.Fatal("the repeated failure was logged again")
+	}
+	if warner.note(nil) {
+		t.Fatal("a successful read was reported as a warning")
+	}
+	if !warner.note(first) {
+		t.Fatal("the failure was not logged again after a recovery")
+	}
+	if !warner.note(errors.New("store corrupt")) {
+		t.Fatal("a different failure was suppressed")
 	}
 }

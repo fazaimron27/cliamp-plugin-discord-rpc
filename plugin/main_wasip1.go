@@ -19,6 +19,10 @@ const announcementSecs = 10
 // dragged progress bar would otherwise produce once per seek step.
 var lastAnnounced string
 
+// presenceWarnings keeps a broken presence store to one log line per distinct
+// failure, since playback.state arrives every second.
+var presenceWarnings presenceWarner
+
 func main() {}
 
 func init() { cliamp.Handle = handle }
@@ -41,9 +45,12 @@ func handle(method string, params json.RawMessage) (any, error) {
 	}
 	switch method {
 	case "app.start", "track.change", "playback.state", "player.seek":
-		_, err := publishUnlessHidden(hostPresence{}, func() error {
+		_, warning, err := publishUnlessHidden(hostPresence{}, func() error {
 			return publish(params, "")
 		})
+		if presenceWarnings.note(warning) {
+			_ = logError("discord-rpc: read presence flag: " + warning.Error())
+		}
 		return nil, err
 	case "app.quit":
 		return nil, publish(nil, "stopped")

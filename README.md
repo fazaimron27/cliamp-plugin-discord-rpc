@@ -577,7 +577,9 @@ The WebAssembly plugin binds two keys:
 
 - `Alt+D` hides or restores the Discord card. Hiding publishes a stopped
   snapshot, so the card disappears at once; showing publishes the current track.
-  The choice is stored in Cliamp's plugin store and survives a restart.
+  The choice is stored in Cliamp's plugin store and survives a restart. If that
+  store cannot be read, the plugin logs the failure once and keeps publishing,
+  because a transient store error must not silence the card.
 - `Alt+S` opens a diagnostics screen with the current track, the presence state,
   the transport, the publish result, and the last error.
 
