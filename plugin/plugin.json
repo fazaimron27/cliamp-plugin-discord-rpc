@@ -10,5 +10,11 @@
     "playback.state",
     "player.seek",
     "app.quit"
+  ],
+  "fields": [
+    {"key": "app_id", "label": "Discord application ID"},
+    {"key": "lastfm_api_key", "label": "Last.fm API key"},
+    {"key": "large_image", "label": "Large image asset"},
+    {"key": "large_text", "label": "Large image text"}
   ]
 }

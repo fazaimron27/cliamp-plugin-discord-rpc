@@ -289,8 +289,11 @@ func TestSnapshotMarshalsEveryDaemonField(t *testing.T) {
 }
 
 // The manifest and the source must report one release, subscribe to exactly
-// the events the handler answers, and request no permissions. A mismatch here
-// is invisible until the plugin is installed and the daemon ignores its events.
+// the events the handler answers, request no permissions, and declare the
+// settings form the daemon reads. The form deliberately omits the two keys the
+// Lua plugin also uses: Cliamp's SaveSection writes only the keys a form
+// declares, so naming transport and state_path here would let the form rewrite
+// or drop what the Lua half depends on.
 func TestManifestMatchesTheGuest(t *testing.T) {
 	data, err := os.ReadFile("plugin.json")
 	if err != nil {
@@ -302,6 +305,11 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 		Version     string   `json:"version"`
 		Events      []string `json:"events"`
 		Permissions []string `json:"permissions"`
+		Fields      []struct {
+			Key    string `json:"key"`
+			Label  string `json:"label"`
+			Secret bool   `json:"secret"`
+		} `json:"fields"`
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
@@ -330,5 +338,51 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 	}
 	if len(manifest.Permissions) != 0 {
 		t.Errorf("manifest requests permissions %v, but the plugin uses none", manifest.Permissions)
+	}
+
+	wantFields := []string{"app_id", "lastfm_api_key", "large_image", "large_text"}
+	if len(manifest.Fields) != len(wantFields) {
+		t.Fatalf("manifest fields = %+v, want exactly %v", manifest.Fields, wantFields)
+	}
+	for index, field := range manifest.Fields {
+		if field.Key != wantFields[index] {
+			t.Errorf("field %d = %q, want %q", index, field.Key, wantFields[index])
+		}
+		if field.Label == "" {
+			t.Errorf("field %q has no label", field.Key)
+		}
+		if field.Secret {
+			t.Errorf("field %q is secret, but cliamp-rpcd reads config.toml only", field.Key)
+		}
+	}
+
+	setupData, err := os.ReadFile("setup.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var setup struct {
+		Fields map[string]struct {
+			Help   string `json:"help"`
+			Secret *bool  `json:"secret"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(setupData, &setup); err != nil {
+		t.Fatal(err)
+	}
+	if len(setup.Fields) != len(wantFields) {
+		t.Errorf("setup fields = %v, want one help entry per manifest field", setup.Fields)
+	}
+	for _, key := range wantFields {
+		entry, ok := setup.Fields[key]
+		if !ok {
+			t.Errorf("setup has no help for %q", key)
+			continue
+		}
+		if strings.TrimSpace(entry.Help) == "" {
+			t.Errorf("setup help for %q is empty", key)
+		}
+		if entry.Secret != nil && *entry.Secret {
+			t.Errorf("setup marks %q secret, but the daemon cannot read the credential store", key)
+		}
 	}
 }

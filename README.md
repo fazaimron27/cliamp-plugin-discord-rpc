@@ -311,12 +311,34 @@ in their own section, and every one of them is optional:
 transport = "ipc"      # ipc (default); file is for the Lua plugin on Cliamp 1
 # lastfm_api_key = ""  # optional: exact Last.fm pages and images
 # app_id = ""          # your own Discord application ID
+# large_image = ""     # your own Discord application asset key
+# large_text = ""      # hover text under that image
 # state_path = "/home/user/.local/share/cliamp/rpc-state.json"   # file transport only
 ```
 
 The `transport` and `state_path` keys belong to the Lua plugin. The WebAssembly
 plugin on Cliamp 3 always publishes over IPC, so leave `transport` unset or set
 it to `ipc`.
+
+### Set it up from Cliamp
+
+Cliamp can edit the four daemon settings itself, without opening `config.toml`:
+
+```sh
+cliamp setup plugins.discord-rpc
+```
+
+The form covers the application ID, the optional Last.fm key, and the large
+image's asset key and hover text. Saving writes only those four keys into
+`[plugins.discord-rpc]`; `transport`, `state_path`, `enabled`, comments, and
+every unrelated section are left as they were. Restart the daemon afterwards so
+it reads the new values.
+
+The Last.fm key is an ordinary field, not a secret one. Cliamp's secret fields
+live in the credential store and require the plugin to hold the `credentials`
+permission, which this plugin does not request; `cliamp-rpcd` reads
+`config.toml` and cannot see that store. Keep the file readable only by your
+user, as Cliamp already expects.
 
 Restart Cliamp after changing any of them. The daemon reads this file once, at
 startup, and never again, so restart that half too:
@@ -331,7 +353,8 @@ images Last.fm holds, and is the only source that covers a podcast episode.
 
 Create a Last.fm API key from the
 [API account page](https://www.last.fm/api/account/create), then add it to the
-dedicated plugin section:
+dedicated plugin section, either by hand or through
+`cliamp setup plugins.discord-rpc`:
 
 ```toml
 [plugins.discord-rpc]

@@ -196,6 +196,24 @@ func Load(args []string) (Config, error) {
 			return Config{}, fmt.Errorf("read Discord Last.fm API key: %w", err)
 		}
 	}
+	if !given["large-image"] && os.Getenv("CLIAMP_DISCORD_LARGE_IMAGE") == "" {
+		cfg.LargeImage, err = readTOMLValue(cfg.CliampConfig, "plugins.discord-rpc", "large_image")
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("read large image asset: %w", err)
+		}
+		if cfg.LargeImage == "" {
+			cfg.LargeImage = "cliamp"
+		}
+	}
+	if !given["large-text"] && os.Getenv("CLIAMP_DISCORD_LARGE_TEXT") == "" {
+		cfg.LargeText, err = readTOMLValue(cfg.CliampConfig, "plugins.discord-rpc", "large_text")
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("read large image text: %w", err)
+		}
+		if cfg.LargeText == "" {
+			cfg.LargeText = "Cliamp"
+		}
+	}
 
 	if cfg.ApplicationID == "" {
 		cfg.ApplicationID = DefaultApplicationID

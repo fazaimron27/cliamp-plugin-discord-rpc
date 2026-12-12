@@ -373,3 +373,83 @@ func TestUsageNamesTheTag(t *testing.T) {
 		t.Fatalf("usage = %q, want it to name the tag", output)
 	}
 }
+
+// The artwork asset and its hover text are declared in the plugin's setup form,
+// so the daemon has to read them from the same section the form writes.
+// Otherwise the form would accept values that change nothing.
+func TestConfigReadsArtworkSettingsFromThePluginSection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_DISCORD_LARGE_IMAGE", "")
+	t.Setenv("CLIAMP_DISCORD_LARGE_TEXT", "")
+	path := filepath.Join(home, "config.toml")
+	data := "[plugins.discord-rpc]\nlarge_image = \"custom-cover\"\nlarge_text = \"Listening in Cliamp\"\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load([]string{"--config", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LargeImage != "custom-cover" || cfg.LargeText != "Listening in Cliamp" {
+		t.Fatalf("artwork settings = %q, %q", cfg.LargeImage, cfg.LargeText)
+	}
+}
+
+// A flag and an environment variable outrank the file, as they do for the two
+// credentials. The file is the shared half the plugin can also read, so an
+// override from one side is a deliberate choice rather than a default.
+func TestConfigArtworkSettingsPrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, "config.toml")
+	data := "[plugins.discord-rpc]\nlarge_image = \"from-file\"\nlarge_text = \"from-file-text\"\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("environment over the file", func(t *testing.T) {
+		t.Setenv("CLIAMP_DISCORD_LARGE_IMAGE", "from-env")
+		t.Setenv("CLIAMP_DISCORD_LARGE_TEXT", "from-env-text")
+		cfg, err := config.Load([]string{"--config", path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.LargeImage != "from-env" || cfg.LargeText != "from-env-text" {
+			t.Fatalf("artwork settings = %q, %q; want the environment", cfg.LargeImage, cfg.LargeText)
+		}
+	})
+
+	t.Run("flag over the environment", func(t *testing.T) {
+		t.Setenv("CLIAMP_DISCORD_LARGE_IMAGE", "from-env")
+		t.Setenv("CLIAMP_DISCORD_LARGE_TEXT", "from-env-text")
+		cfg, err := config.Load([]string{
+			"--config", path,
+			"--large-image", "from-flag",
+			"--large-text", "from-flag-text",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.LargeImage != "from-flag" || cfg.LargeText != "from-flag-text" {
+			t.Fatalf("artwork settings = %q, %q; want the flags", cfg.LargeImage, cfg.LargeText)
+		}
+	})
+
+	t.Run("built-in defaults with no key", func(t *testing.T) {
+		t.Setenv("CLIAMP_DISCORD_LARGE_IMAGE", "")
+		t.Setenv("CLIAMP_DISCORD_LARGE_TEXT", "")
+		empty := filepath.Join(home, "empty.toml")
+		if err := os.WriteFile(empty, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load([]string{"--config", empty})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.LargeImage != "cliamp" || cfg.LargeText != "Cliamp" {
+			t.Fatalf("artwork settings = %q, %q; want the built-in defaults", cfg.LargeImage, cfg.LargeText)
+		}
+	})
+}
