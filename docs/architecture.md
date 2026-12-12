@@ -123,11 +123,16 @@ to the same five events the Lua plugin does — `app.start`, `track.change`,
 withheld and logged, because a retained publish would replace the last good
 document with one the daemon refuses.
 
-The manifest declares no permissions. `config`, `log`, `ui.message`, `publish`,
-`time`, the `store.*` data store, and the read-only `player.get` and `track.get`
-calls need none, and the plugin uses nothing else. Keeping `discord-rpc` as the
-ID preserves the existing `[plugins.discord-rpc]` section and plugin data store
-across the upgrade.
+The manifest requests `keymap` for the two key bindings and `ui` for the
+diagnostics screen. Every other call the plugin makes — `config`, `log`,
+`ui.message`, `publish`, `time`, `store.*`, and the read-only `player.get` and
+`track.get` — needs no permission. `Alt+D` flips a stored flag: hiding publishes
+a stopped snapshot and suppresses later events, while showing publishes a fresh
+snapshot. `Alt+S` opens a `ui.screen` table built from one live reading plus the
+stored record. The two permissions change the trust prompt, and Cliamp checks a
+file's bytes and permissions together, so an upgraded plugin needs fresh
+approval either way. Keeping `discord-rpc` as the ID preserves the existing
+`[plugins.discord-rpc]` section and plugin data store across the upgrade.
 
 Two commands, `status` and `check`, report from inside Cliamp. They share one
 host reading and print the release, the transport, the current status, whether a

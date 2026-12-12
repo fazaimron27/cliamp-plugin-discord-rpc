@@ -340,6 +340,49 @@ func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 	}
 }
 
+// The diagnostics screen is the one place a track may be shown: it is in
+// memory, unlike the durable record. It carries the live track, the presence
+// state, and the same publish facts the status command prints.
+func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
+	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
+	view := diagnosticsView{
+		transport: "ipc",
+		snap:      snapshot{Status: "playing", Artist: "Artist", Title: "Song"},
+		haveSnap:  true,
+		record:    diagnosticRecord{LastPublishMS: publishMS},
+	}
+
+	got := make(map[string]string)
+	for _, row := range diagnosticsScreenRows(view, true) {
+		got[row[0]] = row[1]
+	}
+	want := map[string]string{
+		"presence":     "hidden",
+		"status":       "playing",
+		"track":        "Artist - Song",
+		"transport":    "ipc",
+		"publishable":  "yes",
+		"last publish": time.UnixMilli(publishMS).UTC().Format(time.RFC3339),
+		"last error":   "none",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("screen rows = %v, want %v", got, want)
+	}
+
+	view.snap = snapshot{}
+	view.haveSnap = false
+	got = make(map[string]string)
+	for _, row := range diagnosticsScreenRows(view, false) {
+		got[row[0]] = row[1]
+	}
+	if got["track"] != "none" {
+		t.Errorf("empty track row = %q, want none", got["track"])
+	}
+	if got["presence"] != "visible" {
+		t.Errorf("presence row = %q, want visible", got["presence"])
+	}
+}
+
 // Only the two declared commands are handled; an event method falls through to
 // the publish path.
 func TestCommandHandlesOnlyTheDeclaredMethods(t *testing.T) {

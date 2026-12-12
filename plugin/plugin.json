@@ -15,6 +15,14 @@
     "status",
     "check"
   ],
+  "permissions": [
+    "keymap",
+    "ui"
+  ],
+  "keys": {
+    "alt+d": "Toggle Discord presence",
+    "alt+s": "Show Discord RPC diagnostics"
+  },
   "fields": [
     {"key": "app_id", "label": "Discord application ID"},
     {"key": "lastfm_api_key", "label": "Last.fm API key"},

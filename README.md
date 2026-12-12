@@ -571,6 +571,28 @@ so it survives a restart; the record holds no track title, artist, album, or fil
 path. These commands belong to the WebAssembly plugin on Cliamp 3; the Lua plugin
 on Cliamp 2.x has no commands.
 
+### Hide presence or open the diagnostics screen
+
+The WebAssembly plugin binds two keys:
+
+- `Alt+D` hides or restores the Discord card. Hiding publishes a stopped
+  snapshot, so the card disappears at once; showing publishes the current track.
+  The choice is stored in Cliamp's plugin store and survives a restart.
+- `Alt+S` opens a diagnostics screen with the current track, the presence state,
+  the transport, the publish result, and the last error.
+
+Both bindings need permissions, so the trust prompt changes when you upgrade to a
+release that has them: it now lists `keymap` and `ui`. A changed plugin file needs
+fresh approval anyway, because the player checks its bytes and permissions
+against `plugins/.trust.json`:
+
+```sh
+cliamp plugins trust discord-rpc
+```
+
+The keys belong to the WebAssembly plugin on Cliamp 3; the Lua plugin on Cliamp
+2.x has neither.
+
 ### Discord activity does not appear
 
 - Confirm the Discord desktop client is running under the same Linux user.

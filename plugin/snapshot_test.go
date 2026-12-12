@@ -300,7 +300,8 @@ func TestSnapshotMarshalsEveryDaemonField(t *testing.T) {
 }
 
 // The manifest and the source must report one release, subscribe to exactly
-// the events the handler answers, request no permissions, and declare the
+// the events the handler answers, declare exactly the commands and keys the
+// handler reads, request only the permissions those need, and declare the
 // settings form the daemon reads. The form deliberately omits the two keys the
 // Lua plugin also uses: Cliamp's SaveSection writes only the keys a form
 // declares, so naming transport and state_path here would let the form rewrite
@@ -311,12 +312,13 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	var manifest struct {
-		ABI         int      `json:"abi"`
-		ID          string   `json:"id"`
-		Version     string   `json:"version"`
-		Events      []string `json:"events"`
-		Commands    []string `json:"commands"`
-		Permissions []string `json:"permissions"`
+		ABI         int               `json:"abi"`
+		ID          string            `json:"id"`
+		Version     string            `json:"version"`
+		Events      []string          `json:"events"`
+		Commands    []string          `json:"commands"`
+		Permissions []string          `json:"permissions"`
+		Keys        map[string]string `json:"keys"`
 		Fields      []struct {
 			Key    string `json:"key"`
 			Label  string `json:"label"`
@@ -348,8 +350,23 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 	if len(manifest.Events) != len(required) {
 		t.Errorf("manifest subscribes to %v, want exactly %v", manifest.Events, required)
 	}
-	if len(manifest.Permissions) != 0 {
-		t.Errorf("manifest requests permissions %v, but the plugin uses none", manifest.Permissions)
+	wantPermissions := []string{"keymap", "ui"}
+	permissions := append([]string(nil), manifest.Permissions...)
+	sort.Strings(permissions)
+	if !reflect.DeepEqual(permissions, wantPermissions) {
+		t.Errorf("manifest permissions = %v, want %v", manifest.Permissions, wantPermissions)
+	}
+	wantKeys := map[string]bool{toggleKey: true, screenKey: true}
+	if len(manifest.Keys) != len(wantKeys) {
+		t.Errorf("manifest keys = %v, want exactly %v", manifest.Keys, wantKeys)
+	}
+	for key, description := range manifest.Keys {
+		if !wantKeys[key] {
+			t.Errorf("manifest binds %q, which the handler does not read", key)
+		}
+		if strings.TrimSpace(description) == "" {
+			t.Errorf("key %q has no description", key)
+		}
 	}
 
 	wantCommands := []string{"check", "status"}

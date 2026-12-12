@@ -231,6 +231,31 @@ func (v diagnosticsView) statusValue() string {
 	return "unknown"
 }
 
+// diagnosticsScreenRows builds the table the diagnostics screen shows: the
+// current track's two visible lines, the presence state, and the same publish
+// facts the status command prints. The screen is in memory, so the track can
+// appear there even though the durable record never holds it.
+func diagnosticsScreenRows(view diagnosticsView, hidden bool) [][]string {
+	track := trackName(view.snap)
+	if track == "" {
+		track = "none"
+	}
+	presence := "visible"
+	if hidden {
+		presence = "hidden"
+	}
+	ok, reason := view.publishable()
+	return [][]string{
+		{"presence", presence},
+		{"status", view.statusValue()},
+		{"track", track},
+		{"transport", view.transportValue()},
+		{"publishable", yesNo(ok, reason)},
+		{"last publish", timeValue(view.record.LastPublishMS)},
+		{"last error", view.errorValue()},
+	}
+}
+
 // errorValue renders the last publish error, or the store failure that hides
 // it.
 func (v diagnosticsView) errorValue() string {
