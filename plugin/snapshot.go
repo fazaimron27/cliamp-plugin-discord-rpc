@@ -4,7 +4,10 @@ package main
 // This file builds the wire snapshot and its fallback rules without host
 // calls, so a native test can hold the payload to the daemon's contract.
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // pluginVersion is the release this plugin reports to cliamp-rpcd. It must
 // match the version in plugin.json and the daemon's release line.
@@ -19,6 +22,7 @@ type snapshot struct {
 	Artist        string `json:"artist"`
 	Album         string `json:"album"`
 	Path          string `json:"path"`
+	AlbumArtURL   string `json:"album_art_url"`
 	Year          int    `json:"year"`
 	Duration      int64  `json:"duration"`
 	Position      int64  `json:"position"`
@@ -30,15 +34,16 @@ type snapshot struct {
 // field the event carried from one it left out, which is what decides whether
 // the player or the event is the source of that field.
 type playbackEvent struct {
-	Status   *string  `json:"status"`
-	Title    *string  `json:"title"`
-	Artist   *string  `json:"artist"`
-	Album    *string  `json:"album"`
-	Path     *string  `json:"path"`
-	Year     *float64 `json:"year"`
-	Duration *float64 `json:"duration"`
-	Position *float64 `json:"position"`
-	Stream   *bool    `json:"stream"`
+	Status      *string  `json:"status"`
+	Title       *string  `json:"title"`
+	Artist      *string  `json:"artist"`
+	Album       *string  `json:"album"`
+	Path        *string  `json:"path"`
+	AlbumArtURL *string  `json:"album_art_url"`
+	Year        *float64 `json:"year"`
+	Duration    *float64 `json:"duration"`
+	Position    *float64 `json:"position"`
+	Stream      *bool    `json:"stream"`
 }
 
 // playerState is the subset of the player.get answer this plugin needs.
@@ -50,12 +55,13 @@ type playerState struct {
 
 // trackState is the subset of the track.get answer this plugin needs.
 type trackState struct {
-	Title  string  `json:"title"`
-	Artist string  `json:"artist"`
-	Album  string  `json:"album"`
-	Path   string  `json:"path"`
-	Year   float64 `json:"year"`
-	Stream bool    `json:"stream"`
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist"`
+	Album       string  `json:"album"`
+	Path        string  `json:"path"`
+	AlbumArtURL string  `json:"album_art_url"`
+	Year        float64 `json:"year"`
+	Stream      bool    `json:"stream"`
 }
 
 // fallbackSource reads the live player and track when an event omits a field.
@@ -112,6 +118,13 @@ func buildSnapshot(event playbackEvent, forcedStatus string, source fallbackSour
 	if err != nil {
 		return snapshot{}, false, err
 	}
+	albumArt, err := pick(event.AlbumArtURL, func() (string, error) {
+		track, err := source.Track()
+		return track.AlbumArtURL, err
+	})
+	if err != nil {
+		return snapshot{}, false, err
+	}
 	stream, err := pick(event.Stream, func() (bool, error) {
 		track, err := source.Track()
 		return track.Stream, err
@@ -147,12 +160,31 @@ func buildSnapshot(event playbackEvent, forcedStatus string, source fallbackSour
 		Artist:        artist,
 		Album:         album,
 		Path:          path,
+		AlbumArtURL:   publishableAlbumArt(albumArt),
 		Year:          int(wholeSeconds(year)),
 		Duration:      wholeSeconds(duration),
 		Position:      wholeSeconds(position),
 		Stream:        stream,
 		PluginVersion: pluginVersion,
 	}, true, nil
+}
+
+// maxAlbumArtURL bounds the cover URL the snapshot carries. Cliamp reports art
+// it holds as a file: URL for a local tag and, for some providers, as a data:
+// URL holding the image itself. A data: URL would copy the image into every
+// snapshot — playback.state fires once a second — and can exceed the host's
+// publish limit, so it is left empty and the daemon asks the player instead. A
+// file: URL is short and safe to forward, and the daemon refuses it (Discord
+// cannot fetch it) without that round trip.
+const maxAlbumArtURL = 8192
+
+// publishableAlbumArt returns the cover URL worth putting on the wire.
+func publishableAlbumArt(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > maxAlbumArtURL || strings.HasPrefix(strings.ToLower(raw), "data:") {
+		return ""
+	}
+	return raw
 }
 
 // pick returns the event's value when it carried one, and the fallback's

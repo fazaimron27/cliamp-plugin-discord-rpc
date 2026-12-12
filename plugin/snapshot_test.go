@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -102,6 +103,69 @@ func TestBuildSnapshotFallsBackWhenTheEventOmitsFields(t *testing.T) {
 	}
 	if snap.Year != 2020 || !snap.Stream {
 		t.Errorf("track metadata did not fill the gaps: %+v", snap)
+	}
+}
+
+// An event's own cover wins over the track's, and a track.change that omits the
+// field falls back to track.get. Cliamp fills a provider's cover on demand, so a
+// track.change can precede the first value and only playback.state carries it.
+func TestBuildSnapshotCarriesAlbumArtFromEventOrTrack(t *testing.T) {
+	const (
+		eventArt = "https://i.scdn.co/image/event"
+		trackArt = "https://i.scdn.co/image/track"
+	)
+	source := &fakeSource{
+		player: playerState{Status: "playing"},
+		track:  trackState{Title: "Track", AlbumArtURL: trackArt},
+	}
+
+	fromEvent, ok, err := buildSnapshot(playbackEvent{AlbumArtURL: ptr(eventArt)}, "", source)
+	if err != nil || !ok {
+		t.Fatalf("buildSnapshot() = %+v, %v", fromEvent, err)
+	}
+	if fromEvent.AlbumArtURL != eventArt {
+		t.Errorf("AlbumArtURL = %q; want the event's cover", fromEvent.AlbumArtURL)
+	}
+
+	fromTrack, ok, err := buildSnapshot(playbackEvent{}, "", source)
+	if err != nil || !ok {
+		t.Fatalf("buildSnapshot() = %+v, %v", fromTrack, err)
+	}
+	if fromTrack.AlbumArtURL != trackArt {
+		t.Errorf("AlbumArtURL = %q; want the track's cover", fromTrack.AlbumArtURL)
+	}
+}
+
+// A data: URL holds the image itself, and forwarding it would copy that image
+// into a snapshot published once a second. The daemon cannot give Discord either
+// form, so both a data: URL and an oversized URL are reduced to empty; the
+// daemon's state.get fallback still covers the players that need it.
+func TestBuildSnapshotDropsUnpublishableAlbumArt(t *testing.T) {
+	tests := []struct {
+		name string
+		art  string
+		want string
+	}{
+		{"data URL", "data:image/png;base64,AAAA", ""},
+		{"oversized", "https://i.scdn.co/image/" + strings.Repeat("x", maxAlbumArtURL), ""},
+		{"empty", "", ""},
+		{"file URL", "file:///home/user/.local/share/cliamp/art/a.jpg", "file:///home/user/.local/share/cliamp/art/a.jpg"},
+		{"padded https URL", "  https://i.scdn.co/image/x  ", "https://i.scdn.co/image/x"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			source := &fakeSource{
+				player: playerState{Status: "playing"},
+				track:  trackState{Title: "Track", AlbumArtURL: test.art},
+			}
+			snap, ok, err := buildSnapshot(playbackEvent{}, "", source)
+			if err != nil || !ok {
+				t.Fatalf("buildSnapshot() = %+v, %v", snap, err)
+			}
+			if snap.AlbumArtURL != test.want {
+				t.Errorf("AlbumArtURL = %q; want %q", snap.AlbumArtURL, test.want)
+			}
+		})
 	}
 }
 
@@ -216,8 +280,8 @@ func TestSnapshotMarshalsEveryDaemonField(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{
-		"album", "artist", "duration", "path", "plugin_version",
-		"position", "status", "stream", "title", "year",
+		"album", "album_art_url", "artist", "duration", "path",
+		"plugin_version", "position", "status", "stream", "title", "year",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("snapshot keys = %v, want %v", got, want)

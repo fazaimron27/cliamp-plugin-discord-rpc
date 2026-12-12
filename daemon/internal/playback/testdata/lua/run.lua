@@ -34,6 +34,7 @@ local scenarios = {
     stub.track_values.path = "/music/track.flac"
     stub.track_values.year = 2020
     stub.track_values.is_stream = false
+    stub.track_values.album_art_url = "https://i.scdn.co/image/x"
     return "playback.state", { status = "playing", position = 42 }
   end,
 
@@ -49,7 +50,28 @@ local scenarios = {
     stub.track_values.path = "/music/track.flac"
     stub.track_values.year = 2020
     stub.track_values.is_stream = false
+    stub.track_values.album_art_url = "https://i.scdn.co/image/track"
     return "track.change", { title = "Track", artist = "Artist" }
+  end,
+
+  -- A provider that answers the cover on the event itself. The event's value
+  -- wins over the track accessor, which has none here: a track.change can carry
+  -- the cover that a later playback.state would only report through the player.
+  ["event-art"] = function()
+    stub.player_values.state = "playing"
+    stub.player_values.duration = 200
+    stub.player_values.position = 0
+    stub.track_values.title = "Track"
+    stub.track_values.artist = "Artist"
+    stub.track_values.album = "Album"
+    stub.track_values.path = "spotify:track:abc"
+    stub.track_values.year = 2020
+    stub.track_values.is_stream = false
+    return "track.change", {
+      title = "Track",
+      artist = "Artist",
+      album_art_url = "https://i.scdn.co/image/event",
+    }
   end,
 
   -- Every accessor unanswered, as at startup before the player is ready.
@@ -77,6 +99,7 @@ local scenarios = {
     stub.track_values.path = "/music/track.flac"
     stub.track_values.year = 2020
     stub.track_values.is_stream = false
+    stub.track_values.album_art_url = "https://i.scdn.co/image/x"
     return "app.quit", nil
   end,
 }

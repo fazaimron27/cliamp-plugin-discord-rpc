@@ -48,7 +48,16 @@ type Player struct {
 // why this returns no error — every path out of it is a miss or an image, and a
 // signature that could describe a third outcome would be describing one that
 // does not exist.
+//
+// The snapshot is the first source. A plugin that publishes album_art_url has
+// already answered, so the URL is held to the same allowlist and the socket is
+// not touched. Only a snapshot without a cover asks state.get, which is what
+// keeps an older plugin working and is why an unusable URL is a miss rather
+// than a reason to ask again: the player would report the same value.
 func (p *Player) Resolve(ctx context.Context, request Request) TrackInfo {
+	if request.AlbumArtURL != "" {
+		return TrackInfo{Image: artworkURL(request.AlbumArtURL)}
+	}
 	read := p.State
 	if read == nil {
 		read = cliampipc.State
@@ -68,8 +77,8 @@ func (p *Player) Resolve(ctx context.Context, request Request) TrackInfo {
 }
 
 // artworkURL returns raw only when it is a URL this daemon may publish and it
-// names a host on the allowlist. Everything the player reports goes through
-// it, so the image is held to one rule.
+// names a host on the allowlist. The snapshot's cover and the player's answer
+// both go through it, so the image is held to one rule.
 //
 // The host test is exact equality after folding case, and nothing is trimmed.
 // A suffix test would accept i.scdn.co.evil.example, and dropping a leading

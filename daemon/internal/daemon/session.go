@@ -143,9 +143,10 @@ func (s *session) loop(ctx context.Context) error {
 		case <-s.refreshTimer.C:
 			if s.artworkInfo.Image == "" && s.lastState.IsPlaying() {
 				s.requestArtwork(ctx, s.artworkTrack, artwork.Request{
-					Path:   s.lastState.Path,
-					Artist: s.lastState.Artist,
-					Title:  s.lastState.Title,
+					Path:        s.lastState.Path,
+					Artist:      s.lastState.Artist,
+					Title:       s.lastState.Title,
+					AlbumArtURL: s.lastState.AlbumArtURL,
 				})
 			}
 			s.reconcile(ctx)
@@ -270,14 +271,15 @@ func (s *session) reconcile(ctx context.Context) {
 		s.clear(ctx)
 		return
 	}
-	track := s.lastState.TrackKey()
+	track := s.lastState.ArtworkKey()
 	if track != s.artworkTrack {
 		s.artworkTrack = track
 		s.artworkInfo = artwork.TrackInfo{}
 		s.requestArtwork(ctx, track, artwork.Request{
-			Path:   s.lastState.Path,
-			Artist: s.lastState.Artist,
-			Title:  s.lastState.Title,
+			Path:        s.lastState.Path,
+			Artist:      s.lastState.Artist,
+			Title:       s.lastState.Title,
+			AlbumArtURL: s.lastState.AlbumArtURL,
 		})
 	}
 	info := s.artworkInfo

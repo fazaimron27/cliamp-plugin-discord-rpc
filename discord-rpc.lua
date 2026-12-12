@@ -53,6 +53,32 @@ local function value(event, key, fallback)
   return fallback()
 end
 
+-- The cover URL a snapshot carries. A data: URL holds the image itself, and
+-- copying it into a snapshot that playback.state publishes once a second can
+-- exceed the host's payload limit, so it is left empty; cliamp-rpcd then asks
+-- the player over state.get, as it did before this field existed.
+local MAX_ALBUM_ART_URL = 8192
+
+-- Older Cliamp builds do not expose the accessor, and a snapshot must still be
+-- publishable there.
+local function track_album_art_url()
+  if cliamp.track.album_art_url == nil then
+    return ""
+  end
+  return cliamp.track.album_art_url() or ""
+end
+
+local function publishable_album_art(raw)
+  if raw == nil then
+    return ""
+  end
+  local art = tostring(raw):match("^%s*(.-)%s*$")
+  if #art > MAX_ALBUM_ART_URL or art:sub(1, 5):lower() == "data:" then
+    return ""
+  end
+  return art
+end
+
 -- What the daemon is meant to believe about the player right now. An event
 -- carries only the fields it changed, so what it leaves out is read from the
 -- player rather than carried over: the snapshot stands on its own, whichever
@@ -78,6 +104,7 @@ local function snapshot(event, forced_status)
     artist = value(event, "artist", cliamp.track.artist) or "",
     album = value(event, "album", cliamp.track.album) or "",
     path = value(event, "path", cliamp.track.path) or "",
+    album_art_url = publishable_album_art(value(event, "album_art_url", track_album_art_url)),
     year = toint(value(event, "year", cliamp.track.year), 0),
     duration = toint(value(event, "duration", cliamp.player.duration), 0),
     position = toint(value(event, "position", cliamp.player.position), 0),

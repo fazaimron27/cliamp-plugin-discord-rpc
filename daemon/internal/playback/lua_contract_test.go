@@ -118,7 +118,7 @@ func TestPluginPublishesKnownScenarios(t *testing.T) {
 // the daemon would reject never leaves the plugin.
 func TestPluginPayloadSatisfiesDaemonContract(t *testing.T) {
 	wantKeys := stateKeys(t)
-	for _, scenario := range []string{"playing", "state-nil", "all-nil", "quit"} {
+	for _, scenario := range []string{"playing", "state-nil", "event-art", "all-nil", "quit"} {
 		t.Run(scenario, func(t *testing.T) {
 			run := runScenario(t, scenario)
 			for index, snapshot := range run.Published {
@@ -144,6 +144,35 @@ func TestPluginPayloadSatisfiesDaemonContract(t *testing.T) {
 					t.Errorf("snapshot %d publishes keys %v, daemon accepts %v",
 						index, gotKeys, wantKeys)
 				}
+			}
+		})
+	}
+}
+
+// TestPluginPublishesTheAlbumArt is the wire test for the field the daemon
+// reads instead of opening state.get. The accessor supplies it when the event
+// omits the key, and the event wins when it carries one, which is the same
+// precedence buildSnapshot uses.
+func TestPluginPublishesTheAlbumArt(t *testing.T) {
+	tests := []struct {
+		scenario string
+		want     string
+	}{
+		{"playing", "https://i.scdn.co/image/x"},
+		{"event-art", "https://i.scdn.co/image/event"},
+	}
+	for _, test := range tests {
+		t.Run(test.scenario, func(t *testing.T) {
+			run := runScenario(t, test.scenario)
+			if len(run.Published) != 1 {
+				t.Fatalf("published %d snapshots, want exactly 1", len(run.Published))
+			}
+			var state playback.State
+			if err := json.Unmarshal(run.Published[0].Payload, &state); err != nil {
+				t.Fatalf("decoding the snapshot: %v", err)
+			}
+			if state.AlbumArtURL != test.want {
+				t.Errorf("album_art_url = %q; want %q", state.AlbumArtURL, test.want)
 			}
 		})
 	}

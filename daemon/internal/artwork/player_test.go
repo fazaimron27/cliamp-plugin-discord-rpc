@@ -51,6 +51,67 @@ func TestPlayerAcceptsAnAllowlistedHost(t *testing.T) {
 	}
 }
 
+// A plugin that publishes the cover has already answered, so the snapshot value
+// is used without opening a state.get connection. This is the per-track round
+// trip the field exists to remove.
+func TestPlayerUsesTheSnapshotCoverWithoutAskingTheSocket(t *testing.T) {
+	asked := 0
+	player := &artwork.Player{State: func(context.Context, string) (cliampipc.Snapshot, error) {
+		asked++
+		return snapshotOf("spotify:track:abc", "https://i.scdn.co/image/socket"), nil
+	}}
+	info := player.Resolve(context.Background(), artwork.Request{
+		Path:        "spotify:track:abc",
+		AlbumArtURL: "https://i.scdn.co/image/snapshot",
+	})
+	if info.Image != "https://i.scdn.co/image/snapshot" {
+		t.Errorf("Resolve() Image = %q; want the snapshot cover", info.Image)
+	}
+	if asked != 0 {
+		t.Errorf("state.get was asked %d times; want 0 when the snapshot carries a cover", asked)
+	}
+}
+
+// A snapshot cover that cannot be published is a miss, not a reason to ask the
+// player again: the player answers from the same live state and would report
+// the same file:// or feed URL, so the socket would cost its timeout for
+// nothing.
+func TestPlayerRefusesASnapshotCoverWithoutAskingTheSocket(t *testing.T) {
+	urls := []string{
+		"file:///home/user/.local/share/cliamp/art/a.jpg",
+		"https://podcast.example.com/cover.jpg",
+		"http://i.scdn.co/image/x",
+		"data:image/png;base64,AAAA",
+	}
+	for _, url := range urls {
+		asked := 0
+		player := &artwork.Player{State: func(context.Context, string) (cliampipc.Snapshot, error) {
+			asked++
+			return snapshotOf("spotify:track:abc", "https://i.scdn.co/image/socket"), nil
+		}}
+		info := player.Resolve(context.Background(), artwork.Request{
+			Path:        "spotify:track:abc",
+			AlbumArtURL: url,
+		})
+		if info.Image != "" {
+			t.Errorf("Resolve() published %q for snapshot cover %q", info.Image, url)
+		}
+		if asked != 0 {
+			t.Errorf("state.get was asked %d times for snapshot cover %q; want 0", asked, url)
+		}
+	}
+}
+
+// An empty snapshot cover is the older plugin, whose state.get answer is still
+// usable when it matches the track and the host allowlist.
+func TestPlayerFallsBackToTheSocketWhenTheSnapshotHasNoCover(t *testing.T) {
+	player := playerAnswering(snapshotOf("spotify:track:abc", "https://i.scdn.co/image/x"))
+	info := player.Resolve(context.Background(), artwork.Request{Path: "spotify:track:abc"})
+	if info.Image != "https://i.scdn.co/image/x" {
+		t.Errorf("Resolve() Image = %q; want the state.get answer", info.Image)
+	}
+}
+
 // TestPlayerRefusesEveryUnpublishableURL is the allowlist guard. Each case is a
 // value a provider or a feed has actually produced, or one a lookalike host
 // would need: a local tag's file URL, a feed's own host, a self-hosted cover

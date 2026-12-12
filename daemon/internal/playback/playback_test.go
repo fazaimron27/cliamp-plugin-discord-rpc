@@ -109,6 +109,8 @@ func TestPlaybackValidation(t *testing.T) {
 		{Status: "playing", Year: 10000},
 		{Status: "playing", Title: strings.Repeat("x", 4097)},
 		{Status: "playing", Title: "bad\x00title"},
+		{Status: "playing", AlbumArtURL: strings.Repeat("x", 8193)},
+		{Status: "playing", AlbumArtURL: "bad\x00url"},
 	}
 	for _, state := range invalid {
 		if err := state.Validate(); err == nil {
@@ -148,6 +150,8 @@ func TestPlaybackValidationChecksEveryTextField(t *testing.T) {
 		{"a NUL in the album", func(s *playback.State) { s.Album = "bad\x00album" }},
 		{"an oversized path", func(s *playback.State) { s.Path = strings.Repeat("x", 16385) }},
 		{"a NUL in the path", func(s *playback.State) { s.Path = "bad\x00path" }},
+		{"an oversized album art URL", func(s *playback.State) { s.AlbumArtURL = strings.Repeat("x", 8193) }},
+		{"a NUL in the album art URL", func(s *playback.State) { s.AlbumArtURL = "bad\x00url" }},
 		{"an oversized plugin version", func(s *playback.State) { s.PluginVersion = strings.Repeat("x", 33) }},
 		{"a NUL in the plugin version", func(s *playback.State) { s.PluginVersion = "bad\x00version" }},
 	}
@@ -159,6 +163,27 @@ func TestPlaybackValidationChecksEveryTextField(t *testing.T) {
 				t.Fatal("Validate() accepted the field; want it refused")
 			}
 		})
+	}
+}
+
+// A cover can arrive after the track starts, because Cliamp resolves some
+// provider art on demand. ArtworkKey has to see that change so the lookup runs
+// again, while TrackKey must not, or the progress timeline would re-anchor
+// mid-track and the bar would jump.
+func TestArtworkKeyTracksALateCoverWithoutMovingTheTrackKey(t *testing.T) {
+	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Path: "spotify:track:abc", Duration: 200}
+	trackKey, artworkKey := state.TrackKey(), state.ArtworkKey()
+
+	state.AlbumArtURL = "https://i.scdn.co/image/x"
+
+	if state.TrackKey() != trackKey {
+		t.Error("a late cover changed the track key, so it would reset the timeline")
+	}
+	if state.ArtworkKey() == artworkKey {
+		t.Error("a late cover did not change the artwork key, so it would not be resolved")
+	}
+	if state.PresenceKey() != (playback.State{Status: "playing", Title: "Track", Artist: "Artist", Path: "spotify:track:abc", Duration: 200}).PresenceKey() {
+		t.Error("a late cover changed the presence key, which cannot render it")
 	}
 }
 
