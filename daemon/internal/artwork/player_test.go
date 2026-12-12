@@ -128,6 +128,9 @@ func TestPlayerRefusesEveryUnpublishableURL(t *testing.T) {
 		"https://i.scdn.co.evil.example/image/x",
 		"https://evilscdn.co/image/x",
 		"https://m.i.scdn.co/image/x",
+		"https://thumbnailer.mixcloud.com.evil.example/x",
+		"https://evilthumbnailer.mixcloud.com/x",
+		"https://m.thumbnailer.mixcloud.com/x",
 		"https://user:pass@i.scdn.co/image/x",
 		"not a url at all",
 	}
@@ -136,6 +139,28 @@ func TestPlayerRefusesEveryUnpublishableURL(t *testing.T) {
 		info := player.Resolve(context.Background(), artwork.Request{Path: "spotify:track:abc"})
 		if info.Image != "" {
 			t.Errorf("Resolve() published %q for %q; want an empty image", info.Image, url)
+		}
+	}
+}
+
+// TestPlayerRefusesProposedHostsUntilAProviderPublishesThem pins the decision
+// in #118: Tidal, Yandex and Qobuz were expected to need their CDN hosts on the
+// allowlist, but none of the official providers publishes a remote cover in the
+// snapshot yet, and iBroadcast's ArtworkFor is only called for Cliamp's own UI.
+// Adding a host before a provider emits one would be a guess; these stay
+// refused until a real response proves the host.
+func TestPlayerRefusesProposedHostsUntilAProviderPublishesThem(t *testing.T) {
+	urls := []string{
+		"https://resources.tidal.com/images/1b2c3d4e/640x640.jpg",
+		"https://avatars.yandex.net/get-music-content/12345/abc/400x400",
+		"https://static.qobuz.com/images/covers/ab/cd/abcdef_600.jpg",
+		"https://artwork.ibroadcast.com/artwork/1234-300",
+	}
+	for _, url := range urls {
+		player := playerAnswering(snapshotOf("tidal://track/1", url))
+		info := player.Resolve(context.Background(), artwork.Request{Path: "tidal://track/1"})
+		if info.Image != "" {
+			t.Errorf("Resolve() published %q; want it refused until a provider emits it", info.Image)
 		}
 	}
 }
