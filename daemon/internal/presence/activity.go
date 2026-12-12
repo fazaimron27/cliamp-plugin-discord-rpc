@@ -32,10 +32,15 @@ const (
 	// through to be rejected.
 	minFieldRunes = 2
 
-	getCliampLabel = "Get Cliamp Music Player"
-	getCliampURL   = "https://www.cliamp.stream/"
-	lastFMName     = "Last.fm"
-	lastFMSearch   = "https://www.last.fm/search"
+	getCliampLabel  = "Get Cliamp Music Player"
+	getCliampURL    = "https://www.cliamp.stream/"
+	lastFMName      = "Last.fm"
+	musicBrainzName = "MusicBrainz"
+
+	// musicBrainzSearch is the public search page. It is the button's last tier
+	// because it needs neither a key nor an exact recording, and it is the
+	// catalog the daemon may already have resolved a page from.
+	musicBrainzSearch = "https://musicbrainz.org/search"
 
 	// listenOnPrefix and viewOnPrefix are the two verbs the track button can
 	// carry, one per kind of destination: a provider page is somewhere the track
@@ -72,10 +77,15 @@ type Links struct {
 	// No artist ID exists anywhere in the pipeline, so a provider track can
 	// offer a search but never an exact artist page.
 	ArtistSearchURL string
-	// TrackURL and ArtistURL are the pages Last.fm reported for the track and
+	// TrackURL and ArtistURL are the pages a catalog reported for the track and
 	// its artist. They arrive with the artwork, so they cost no extra request.
 	TrackURL  string
 	ArtistURL string
+	// Source names the catalog TrackURL and ArtistURL came from, because the
+	// button's label moves with the destination. An empty value is read as
+	// Last.fm: before a second catalog existed, a track page could only be
+	// Last.fm's.
+	Source string
 }
 
 // Key renders the links for comparison, so that a change to any one of them
@@ -86,7 +96,7 @@ type Links struct {
 // derived URLs, a change that altered only the path would leave the previous
 // provider's link on the card.
 func (l Links) Key() string {
-	return strings.Join([]string{l.Provider, l.ProviderURL, l.ArtistSearchURL, l.TrackURL, l.ArtistURL}, "\x00")
+	return strings.Join([]string{l.Provider, l.ProviderURL, l.ArtistSearchURL, l.TrackURL, l.ArtistURL, l.Source}, "\x00")
 }
 
 // Activity is the SET_ACTIVITY payload sent to Discord.
@@ -114,25 +124,27 @@ func buttons(s playback.State, links Links) []Button {
 
 // trackTarget returns the URL the track button opens and the label to put on
 // it. The provider's own page wins whenever the path yielded one, then the
-// Last.fm track page, then Last.fm search.
+// catalog track page, then a MusicBrainz search.
 //
 // The label moves with the destination in both of its parts. In the name,
-// because a fixed "View on Last.fm" would be wrong on every provider track, and
-// wrong in the way the reader cannot detect from the card. In the verb, because
-// the two destinations are different kinds of place: a provider page is where
-// the listener goes to play the track again, so the track is listened on there,
-// while a Last.fm page has no playback at all and is only ever read. "Listen on
-// Last.fm" would be a plain falsehood — and the "View" it replaces was the
-// other mistake, a card that says "Listening to" and then offers a song to look
-// at.
+// because a fixed "View on Last.fm" would be wrong on a provider or a
+// MusicBrainz page, and wrong in the way the reader cannot detect from the
+// card. In the verb, because the two destinations are different kinds of place:
+// a provider page is where the listener goes to play the track again, so the
+// track is listened on there, while a catalog page has no playback at all and
+// is only ever read. "Listen on Last.fm" would be a plain falsehood — and the
+// "View" it replaces was the other mistake, a card that says "Listening to" and
+// then offers a song to look at.
 //
 // Every provider tracklink accepts is a service you play from, which is why the
 // provider tier takes the listening verb unconditionally rather than consulting
 // a list.
 //
-// Search stays as the last tier on purpose. It is the only one that works with
-// neither a key nor a recognised path, so dropping it would leave anyone
-// without a Last.fm key with no track button at all.
+// The search stays as the last tier on purpose. It is the only one that works
+// with neither a key nor a recognised path, so dropping it would leave anyone
+// without a Last.fm key with no track button at all. MusicBrainz supplies it
+// rather than Last.fm because MusicBrainz is the card's other keyless source,
+// and a button named for a catalog must open that catalog.
 //
 // There is deliberately no stream check. There used to be one, and it made the
 // button depend on whether a Last.fm key was configured: a stream reached the
@@ -146,21 +158,39 @@ func trackTarget(s playback.State, links Links) (target, label string) {
 		return links.ProviderURL, listenOnPrefix + links.Provider
 	}
 	if links.TrackURL != "" {
-		return links.TrackURL, viewOnPrefix + lastFMName
+		return links.TrackURL, viewOnPrefix + catalogName(links.Source)
 	}
 	artist := strings.TrimSpace(s.Artist)
 	title := strings.TrimSpace(s.Title)
 	if artist == "" || title == "" {
 		return "", ""
 	}
-	query := url.Values{}
-	query.Set("q", artist+" "+title)
-	return lastFMSearch + "?" + query.Encode(), viewOnPrefix + lastFMName
+	return musicBrainzSearchPage("recording", artist+" "+title), viewOnPrefix + musicBrainzName
+}
+
+// catalogName is the name the button puts after "View on": the catalog the page
+// came from, or Last.fm when the caller named none.
+func catalogName(source string) string {
+	if source == "" {
+		return lastFMName
+	}
+	return source
+}
+
+// musicBrainzSearchPage builds a search URL for one of the catalog's entity
+// types. method=indexed is the site's default; it is written out so the link
+// keeps working if that default changes.
+func musicBrainzSearchPage(kind, query string) string {
+	values := url.Values{}
+	values.Set("query", query)
+	values.Set("type", kind)
+	values.Set("method", "indexed")
+	return musicBrainzSearch + "?" + values.Encode()
 }
 
 // trackPage is the exact page for the track, which is what the title and the
 // artwork link to: the provider's own when the path yielded one, otherwise the
-// Last.fm track page.
+// catalog's track page.
 //
 // A search page is a button destination, not a link on the title, so this is
 // empty when neither exists.
@@ -172,11 +202,12 @@ func trackPage(links Links) string {
 }
 
 // artistPage is the artist link, by a precedence of its own: the provider's
-// own search first, then the exact Last.fm artist page, then the Last.fm search.
+// own search first, then the exact catalog artist page, then the MusicBrainz
+// search.
 //
 // The provider outranks the exact page on purpose. A provider link means the
 // listener is playing from that service, and its search is the page they can do
-// something with; the Last.fm artist page is the better link only for a track
+// something with; the catalog artist page is the better link only for a track
 // no provider claims. Ordering this the other way would put the artist on
 // Last.fm whenever the key was configured, which is nearly always, leaving the
 // provider tier to run for almost nobody — and pointing the artist somewhere
@@ -184,7 +215,7 @@ func trackPage(links Links) string {
 //
 // Only the first tier needs an id, and no artist id exists anywhere in the
 // pipeline, so the artist is linkable in more cases than the track is: the
-// provider search and the Last.fm search need neither a key nor an id.
+// provider search and the MusicBrainz search need neither a key nor an id.
 func artistPage(s playback.State, links Links) string {
 	name := strings.TrimSpace(s.Artist)
 	if name == "" {
@@ -196,9 +227,7 @@ func artistPage(s playback.State, links Links) string {
 	if links.ArtistURL != "" {
 		return links.ArtistURL
 	}
-	query := url.Values{}
-	query.Set("q", name)
-	return lastFMSearch + "?" + query.Encode()
+	return musicBrainzSearchPage("artist", name)
 }
 
 // Assets is the payload's asset object: the image Discord shows on the card

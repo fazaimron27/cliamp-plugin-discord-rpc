@@ -792,6 +792,25 @@ func TestLinksForDerivesAProviderLinkAndArtistSearch(t *testing.T) {
 	}
 }
 
+// The catalog's name rides with its pages, because the card's button names the
+// destination it opens. linksFor is where the resolver's answer meets the
+// payload, so the assertion follows the value all the way to the button label.
+func TestLinksForCarriesTheCatalogName(t *testing.T) {
+	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist"}
+	links := linksFor(state, artwork.TrackInfo{
+		TrackURL:  "https://musicbrainz.org/recording/00000000-0000-0000-0000-000000000003",
+		ArtistURL: "https://musicbrainz.org/artist/00000000-0000-0000-0000-000000000004",
+		Source:    artwork.SourceMusicBrainz,
+	})
+	if links.Source != artwork.SourceMusicBrainz {
+		t.Errorf("Source = %q; want %q", links.Source, artwork.SourceMusicBrainz)
+	}
+	activity := presence.Build(state, presence.Options{}, "", links, time.Unix(1000, 0))
+	if len(activity.Buttons) == 0 || activity.Buttons[0].Label != "View on MusicBrainz" {
+		t.Errorf("buttons = %+v; want the MusicBrainz page named", activity.Buttons)
+	}
+}
+
 // The guard the provider-link design exists to satisfy. A self-hosted stream's
 // path is a live credential and a local track's is a filesystem path, so
 // neither may reach the card even in part. linksFor is the one place a path

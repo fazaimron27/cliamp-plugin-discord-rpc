@@ -171,7 +171,7 @@ func check(ctx context.Context, cfg config.Config, client discordClient, resolve
 	}
 
 	if cfg.LastFMAPIKey == "" {
-		line("warn", "last.fm", "no API key configured, so Last.fm pages and images are skipped")
+		line("warn", "last.fm", "no API key configured, so MusicBrainz supplies the pages and residue covers")
 	} else if err := resolver.Validate(ctx); err != nil {
 		line("warn", "last.fm", err.Error())
 	} else {

@@ -62,10 +62,10 @@ type session struct {
 	watched        versionWatch
 	triedDiscord   bool
 
-	resolved      chan artworkResult
-	artworkTrack  string
-	artworkInfo   artwork.TrackInfo
-	lastFMFailure latch
+	resolved       chan artworkResult
+	artworkTrack   string
+	artworkInfo    artwork.TrackInfo
+	artworkFailure latch
 
 	refreshTimer *time.Timer
 	cliampTimer  *time.Timer
@@ -165,27 +165,28 @@ func (s *session) requestArtwork(ctx context.Context, track string, request artw
 	}()
 }
 
-// observeArtwork reports a provider failure once per episode and clears the
-// latch when a lookup succeeds. The key is the error itself, so a different
-// failure — a rejected key becoming a server error, say — is reported again.
+// observeArtwork reports an artwork catalog failure once per episode and
+// clears the latch when a lookup succeeds. The key is the error itself, so a
+// different failure — a rejected key becoming a server error, say — is reported
+// again.
 //
-// Success is recognized by the Last.fm pages in the answer, not by the absence
+// Success is recognized by the catalog pages in the answer, not by the absence
 // of an error. A path the derived source answers is reported once with the free
-// thumbnail before Last.fm has been asked, and that first report is not a
-// successful lookup; clearing on it would let the second report log the same
+// thumbnail before either catalog has been asked, and that first report is not
+// a successful lookup; clearing on it would let the second report log the same
 // failure again on every such track. The cost of using the pages as the signal
 // is that a lookup which simply found no track — no pages, no error — leaves
 // the latch alone, so one repeat can go unlogged. That is the safe direction:
 // a muted duplicate is cheaper than a line per track.
 func (s *session) observeArtwork(result artworkResult) {
 	if result.err != nil {
-		if s.lastFMFailure.first(result.err.Error()) {
-			s.logger.Printf("resolve Last.fm artwork: %v", result.err)
+		if s.artworkFailure.first(result.err.Error()) {
+			s.logger.Printf("resolve artwork: %v", result.err)
 		}
 		return
 	}
 	if result.info.TrackURL != "" || result.info.ArtistURL != "" {
-		s.lastFMFailure.clear()
+		s.artworkFailure.clear()
 	}
 }
 

@@ -30,20 +30,20 @@ func TestPresenceBuildsPlayingActivity(t *testing.T) {
 	if activity.Timestamps == nil || activity.Timestamps.Start != 970 || activity.Timestamps.End != 1210 {
 		t.Fatalf("timestamps = %+v", activity.Timestamps)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "View on Last.fm" || activity.Buttons[0].URL != "https://www.last.fm/search?q=Artist+Track" || activity.Buttons[1].Label != "Get Cliamp Music Player" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "View on MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" || activity.Buttons[1].Label != "Get Cliamp Music Player" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
 		t.Fatalf("buttons = %+v", activity.Buttons)
 	}
 }
 
-// An artist or title that needs escaping is URL-encoded into the Last.fm search
-// link rather than pasted raw.
+// An artist or title that needs escaping is URL-encoded into the MusicBrainz
+// search link rather than pasted raw.
 func TestPresenceTrackButtonEncodesSearchQuery(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Back in Black", Artist: "AC/DC", Duration: 255}
 	activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
 	if len(activity.Buttons) == 0 {
 		t.Fatalf("buttons = %+v", activity.Buttons)
 	}
-	if activity.Buttons[0].URL != "https://www.last.fm/search?q=AC%2FDC+Back+in+Black" {
+	if activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=AC%2FDC+Back+in+Black&type=recording" {
 		t.Fatalf("track url = %q", activity.Buttons[0].URL)
 	}
 }
@@ -229,7 +229,7 @@ func TestPresencePayloadContainsOnlyPublicTrackMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Get Cliamp Music Player") || !strings.Contains(string(data), "View on Last.fm") {
+	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Get Cliamp Music Player") || !strings.Contains(string(data), "View on MusicBrainz") {
 		t.Fatalf("unexpected activity payload: %s", data)
 	}
 }
@@ -291,11 +291,11 @@ func TestPresenceFallsBackToTheLastFmPages(t *testing.T) {
 
 // The artist follows the track's destination wherever it can. A provider link
 // is the service the listener is actually playing from, so its search outranks
-// the exact Last.fm artist page: a card whose button reads "Listen on Spotify"
-// and whose artist opens Last.fm is pointing two ways at once. The Last.fm page
-// takes over for the tracks no provider claims, and the Last.fm search covers
-// everything else — so every tier but the last needs neither a key nor an id,
-// and the artist stays linkable in more cases than the track is.
+// the exact catalog artist page: a card whose button reads "Listen on Spotify"
+// and whose artist opens Last.fm is pointing two ways at once. The catalog page
+// takes over for the tracks no provider claims, and the MusicBrainz search
+// covers everything else — so every tier but the last needs neither a key nor
+// an id, and the artist stays linkable in more cases than the track is.
 func TestPresenceArtistLinkPrecedence(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -320,16 +320,16 @@ func TestPresenceArtistLinkPrecedence(t *testing.T) {
 			want:  "https://www.last.fm/music/Artist",
 		},
 		{
-			name:  "the Last.fm search is the final fallback",
+			name:  "the MusicBrainz search is the final fallback",
 			state: playback.State{Status: "playing", Artist: "AC/DC"},
 			links: presence.Links{},
-			want:  "https://www.last.fm/search?q=AC%2FDC",
+			want:  "https://musicbrainz.org/search?method=indexed&query=AC%2FDC&type=artist",
 		},
 		{
 			name:  "a stream links its artist too",
 			state: playback.State{Status: "playing", Artist: "Artist", Stream: true},
 			links: presence.Links{},
-			want:  "https://www.last.fm/search?q=Artist",
+			want:  "https://musicbrainz.org/search?method=indexed&query=Artist&type=artist",
 		},
 		{
 			name:  "an empty artist has nothing to search for",
@@ -384,8 +384,48 @@ func TestPresenceLinksAKeylessStreamToASearch(t *testing.T) {
 	if len(activity.Buttons) != 2 {
 		t.Fatalf("buttons = %+v; want a track button beside the app one", activity.Buttons)
 	}
-	if activity.Buttons[0].Label != "View on Last.fm" || activity.Buttons[0].URL != "https://www.last.fm/search?q=Artist+Track" {
-		t.Errorf("buttons[0] = %+v; want the Last.fm search", activity.Buttons[0])
+	if activity.Buttons[0].Label != "View on MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" {
+		t.Errorf("buttons[0] = %+v; want the MusicBrainz search", activity.Buttons[0])
+	}
+}
+
+// The button names the catalog whose page it opens. A MusicBrainz recording
+// page must not be labelled Last.fm: the reader cannot tell from the card that
+// the word is wrong, and would expect the site they land on to be the one
+// named.
+func TestPresenceNamesTheCatalogOnTheTrackButton(t *testing.T) {
+	cases := []struct {
+		name  string
+		links presence.Links
+		want  string
+	}{
+		{
+			name:  "a MusicBrainz page is named MusicBrainz",
+			links: presence.Links{TrackURL: "https://musicbrainz.org/recording/1b022e01-4da6-387b-8658-8678046e4cef", Source: "MusicBrainz"},
+			want:  "View on MusicBrainz",
+		},
+		{
+			name:  "a Last.fm page is named Last.fm",
+			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track", Source: "Last.fm"},
+			want:  "View on Last.fm",
+		},
+		{
+			name:  "an unnamed page reads as Last.fm",
+			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track"},
+			want:  "View on Last.fm",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			state := playback.State{Status: "playing", Title: "Track", Artist: "Artist"}
+			activity := presence.Build(state, presence.Options{}, "", testCase.links, time.Unix(1000, 0))
+			if len(activity.Buttons) == 0 || activity.Buttons[0].Label != testCase.want {
+				t.Fatalf("buttons = %+v; want %q first", activity.Buttons, testCase.want)
+			}
+			if activity.Buttons[0].URL != testCase.links.TrackURL {
+				t.Fatalf("button url = %q; want %q", activity.Buttons[0].URL, testCase.links.TrackURL)
+			}
+		})
 	}
 }
 
