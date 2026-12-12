@@ -230,9 +230,9 @@ cliamp-plugin-discord-rpc/
   not, because a patch release is still something to install. The release-identity
   section above describes that pairing and which half each reader reports on.
 - `daemon/internal/cliamp` subscribes to retained and live plugin events over
-  Cliamp's owner-only Unix socket. It also issues one `state.get` request per
-  track over a short-lived connection of its own, for the artwork Cliamp holds
-  but does not publish to plugins.
+  Cliamp's owner-only Unix socket. It also issues a `state.get` request over a
+  short-lived connection of its own when a snapshot carries no cover, for plugins
+  that predate `album_art_url`.
 - `daemon/internal/statewatch` reads and watches the state document. It presents
   the same interface as the subscription — a channel of playback snapshots — so
   the run loop does not branch on the transport, and it owns the document's
@@ -246,7 +246,8 @@ cliamp-plugin-discord-rpc/
   the answer, because what to do about being behind depends on which half is
   asking, and only the daemon knows that.
 - `daemon/internal/artwork` merges a track's artwork from the playback path, the
-  player and Last.fm, reporting the merge in stages and caching the Last.fm half.
+  cover the snapshot carries (falling back to `state.get`), and Last.fm,
+  reporting the merge in stages and caching the Last.fm half.
 - `daemon/internal/tracklink` maps a playback path to the public page it belongs
   to. It holds no network and no dependency beyond the standard library, because
   every value it is handed comes from a provider or a player: it is a refusal
@@ -288,21 +289,28 @@ what stops that document from holding the card indefinitely.
 The card's image is the first of three sources that has one, and they are tried
 in the order of what they cost. The cheapest is derived from the playback path:
 a YouTube video's id names a thumbnail on a host that publishes one, so the
-image arrives with no request at all. Next is the artwork Cliamp itself holds
-for the track, read over the `state.get` IPC request. Last is Last.fm's
+image arrives with no request at all. Next is the cover the plugin already
+published in the snapshot (`album_art_url`), which costs nothing beyond the
+snapshot the daemon has read. A plugin that omits the field — Cliamp 2.5's Lua
+plugin, or an older build — is asked over `state.get` instead. Last is Last.fm's
 `track.getInfo`, which selects the largest valid HTTPS image it reports.
 
 The two cheaper sources are gated by their own rules rather than trusted. The
-`state.get` answer is used only when the path it describes is the track being
-reported — the player answers from live state, so an answer can describe a
-track it has already left — and only when the URL's host is one of the two on
-the allowlist: `i.scdn.co` for Spotify and `thumbnailer.mixcloud.com` for
-Mixcloud. It is an allowlist rather than a blocklist because a blocklist fails
-open the moment a provider is added. The consequence is deliberate: podcast
-artwork, whose host is whatever the publisher's feed points at, and local
-artwork, which is a `file://` URL, are refused and those tracks fall back to
-Last.fm. Anything added to the list is a host whose URLs are public by
-construction.
+snapshot cover is already the answer for the track it arrived with, so it needs
+no path match; the `state.get` answer is used only when the path it describes is
+the track being reported, because the player answers from live state and an
+answer can describe a track it has already left. Both are accepted only when the
+URL's host is one of the two on the allowlist: `i.scdn.co` for Spotify and
+`thumbnailer.mixcloud.com` for Mixcloud. It is an allowlist rather than a
+blocklist because a blocklist fails open the moment a provider is added. The
+consequence is deliberate: podcast artwork, whose host is whatever the
+publisher's feed points at, and local artwork, which is a `file://` URL, are
+refused and those tracks fall back to Last.fm. Anything added to the list is a
+host whose URLs are public by construction.
+
+A non-empty snapshot cover that fails those rules is a miss, not a reason to ask
+the player again: the player answers from the same state and would report the
+same value, so the second request would only cost its timeout.
 
 The track's own page and its artist's page come from Last.fm and nowhere else,
 whatever supplied the image. The merge is per field rather than per source for
@@ -331,11 +339,11 @@ reported before Last.fm is asked, so the card carries the thumbnail without
 waiting on a request that, on those paths, changes nothing the card renders:
 the provider link outranks both Last.fm pages. Every report is a complete merged
 answer rather than one source's contribution, so the per-field precedence holds
-between them and no report can shadow the pages. A path no free source answers
-is reported exactly once, at the end — there is nothing to publish before then,
-and the player is consulted after Last.fm so that a socket nobody is listening
-on charges its timeout to the tracks that need Last.fm anyway rather than to
-every track.
+between them and no report can shadow the pages. A path the derived source
+cannot read is reported exactly once, at the end — the snapshot cover, when
+there is one, is merged into that report — and the `state.get` fallback is
+consulted after Last.fm so that a socket nobody is listening on charges its
+timeout to the tracks that need Last.fm anyway rather than to every track.
 
 The community-maintained default Discord application ID is used unless a custom
 ID is supplied through `--app-id`, `CLIAMP_DISCORD_APP_ID`, or

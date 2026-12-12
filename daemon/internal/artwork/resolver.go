@@ -17,6 +17,9 @@ type Request struct {
 	Path   string
 	Artist string
 	Title  string
+	// AlbumArtURL is the cover the plugin published with the track, when it
+	// carried one. An empty value asks the player over state.get instead.
+	AlbumArtURL string
 }
 
 // Resolver merges the artwork sources for one track: the image from the first
@@ -37,9 +40,10 @@ type Resolver struct {
 	// of the pages. A nil value contributes nothing, which is what an
 	// unconfigured daemon wants.
 	Derived func(string) (string, bool)
-	// Player is the artwork the player reports for the track itself. Its answer
-	// costs a round trip, so Derived short-circuits it. A nil value contributes
-	// nothing.
+	// Player is the artwork the player reports for the track itself: the cover
+	// the plugin published with the snapshot, or the player's own answer over
+	// state.get when the snapshot had none. Only the second costs a round trip,
+	// so Derived still short-circuits it. A nil value contributes nothing.
 	Player *Player
 	// LastFM supplies the track and artist pages, and an image when neither of
 	// the others has one.
@@ -60,11 +64,12 @@ type Resolver struct {
 // Every call carries a complete merged answer rather than one source's own
 // contribution, so the per-field precedence above holds for each of them and no
 // report can shadow the pages. A path the derived source does not answer is
-// reported once, at the end, because there is nothing to publish before then.
-// The player stays behind Last.fm for the same reason: it is consulted for
-// every path, and a socket nobody is listening on costs its timeout, so moving
-// it first would charge that timeout to every track to save a round trip on the
-// ones that get an image.
+// reported once, at the end, because there is nothing to publish before then:
+// the player's cover is merged into that same report. The player stays behind
+// Last.fm for the same reason: it is consulted for every path, and a socket
+// nobody is listening on costs its timeout, so moving it first would charge
+// that timeout to every track to save a round trip on the ones that get an
+// image. A snapshot that already carries the cover pays nothing either way.
 //
 // Last.fm's error is reported alongside the merged answer rather than instead
 // of it, because the two are about different things: the pages depend on

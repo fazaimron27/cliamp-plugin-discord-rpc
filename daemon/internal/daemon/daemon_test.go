@@ -570,12 +570,14 @@ type countingArtwork struct {
 	mu       sync.Mutex
 	requests int
 	image    string
+	request  artwork.Request
 }
 
-func (c *countingArtwork) Resolve(_ context.Context, _ artwork.Request, report func(artwork.TrackInfo, error)) {
+func (c *countingArtwork) Resolve(_ context.Context, request artwork.Request, report func(artwork.TrackInfo, error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.requests++
+	c.request = request
 	report(artwork.TrackInfo{Image: c.image}, nil)
 }
 
@@ -589,6 +591,12 @@ func (c *countingArtwork) answerWith(image string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.image = image
+}
+
+func (c *countingArtwork) lastRequest() artwork.Request {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.request
 }
 
 // Artwork is looked up over the network and the loop is the only thing that
@@ -751,6 +759,24 @@ func TestRunDoesNotAskAgainBecauseALookupCameBackEmpty(t *testing.T) {
 	}
 }
 
+// A cover in the snapshot has to survive the loop: it is read from lastState
+// into the artwork request, not dropped between the wire and the resolver.
+func TestRunPassesTheSnapshotCoverToTheResolver(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	session := serveCliampSession(t, socket)
+	lookup := &countingArtwork{}
+	client := startDaemon(t, socket, lookup, time.Hour)
+
+	snapshot := playingSnapshot("Track")
+	snapshot["album_art_url"] = "https://i.scdn.co/image/x"
+	session.publish(t, snapshot)
+
+	waitFor(t, "the snapshot cover to reach the resolver", func() bool {
+		return lookup.lastRequest().AlbumArtURL == "https://i.scdn.co/image/x"
+	})
+	waitFor(t, "the card to be published", func() bool { return len(client.snapshot()) > 0 })
+}
+
 // A provider path is the whole point of the design: it becomes a link with no
 // key and no network, and the artist gets that service's search because no
 // artist id exists anywhere in the pipeline to build an exact page from.
@@ -884,6 +910,23 @@ func TestNewResolverAsksThePlayerOverTheConfiguredSocket(t *testing.T) {
 	}
 	if info.Image != "https://i.scdn.co/image/x" {
 		t.Errorf("Image = %q; want the player's artwork", info.Image)
+	}
+}
+
+// The other half of the same wiring: a snapshot that carries the cover must not
+// need the socket at all. The path is deliberately unusable, so a resolver that
+// still opened state.get would return no image.
+func TestNewResolverUsesTheSnapshotCoverWithoutASocket(t *testing.T) {
+	resolver := newResolver(config.Config{CliampSocket: filepath.Join(t.TempDir(), "missing.sock")})
+	info, err := resolveFully(context.Background(), resolver, artwork.Request{
+		Path:        "spotify:track:abc",
+		AlbumArtURL: "https://i.scdn.co/image/x",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if info.Image != "https://i.scdn.co/image/x" {
+		t.Errorf("Image = %q; want the snapshot cover", info.Image)
 	}
 }
 

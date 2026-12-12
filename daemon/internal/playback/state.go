@@ -18,15 +18,21 @@ const maxPlaybackSeconds = int64(365 * 24 * time.Hour / time.Second)
 
 // State is the retained playback snapshot published over Cliamp IPC.
 type State struct {
-	Status   string `json:"status"`
-	Title    string `json:"title"`
-	Artist   string `json:"artist"`
-	Album    string `json:"album"`
-	Path     string `json:"path"`
-	Year     int    `json:"year"`
-	Duration int64  `json:"duration"`
-	Position int64  `json:"position"`
-	Stream   bool   `json:"stream"`
+	Status string `json:"status"`
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+	Path   string `json:"path"`
+	// AlbumArtURL is the cover Cliamp reported for the track. It is optional:
+	// older plugins omit it, and a plugin that has no cover leaves it empty.
+	// Only an HTTPS URL on the artwork host allowlist is ever published to
+	// Discord; the field is carried here so the daemon can use it without a
+	// second IPC request.
+	AlbumArtURL string `json:"album_art_url"`
+	Year        int    `json:"year"`
+	Duration    int64  `json:"duration"`
+	Position    int64  `json:"position"`
+	Stream      bool   `json:"stream"`
 	// PluginVersion is the release that published this snapshot. It is reporting
 	// metadata for mismatched-pairing detection, not part of the track, so it is
 	// absent from PresenceKey and TrackKey. Older plugins omit it.
@@ -58,6 +64,7 @@ func (s State) Validate() error {
 		{s.Artist, 4096},
 		{s.Album, 4096},
 		{s.Path, 16384},
+		{s.AlbumArtURL, 8192},
 		{s.PluginVersion, 32},
 	}
 	for _, field := range text {
@@ -84,6 +91,15 @@ func (s State) IsPlaying() bool {
 // TrackKey identifies the source track without exposing its path to Discord.
 func (s State) TrackKey() string {
 	return strings.Join([]string{s.Path, s.Title, s.Artist, s.Album, strconv.FormatInt(s.Duration, 10)}, "\x00")
+}
+
+// ArtworkKey identifies the track together with the cover the plugin supplied.
+// The URL is deliberately absent from TrackKey: Cliamp can fill some covers on
+// demand, after the track already started, and a late cover must re-run the
+// artwork lookup without re-anchoring the progress timeline the way a track
+// change does.
+func (s State) ArtworkKey() string {
+	return s.TrackKey() + "\x00" + s.AlbumArtURL
 }
 
 // PresenceKey contains only values that affect the Discord activity. PluginVersion

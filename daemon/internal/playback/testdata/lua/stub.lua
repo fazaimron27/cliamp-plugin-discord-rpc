@@ -30,7 +30,7 @@ local function accessors(store, names)
 end
 
 M.player = accessors(M.player_values, { "state", "duration", "position" })
-M.track = accessors(M.track_values, { "title", "artist", "album", "path", "year", "is_stream" })
+M.track = accessors(M.track_values, { "title", "artist", "album", "path", "year", "is_stream", "album_art_url" })
 
 -- cliamp.log is consulted by the plugin when a publish fails, and by the
 -- status guard. Records rather than prints, so a test can assert on it.
