@@ -402,9 +402,10 @@ withholding it made the same stream show a different card depending on whether a
 Last.fm key happened to be configured.
 
 `internal/tracklink` owns the path-to-URL mapping, and all three of its
-mechanisms are allowlists. A `spotify:track:` or `tidal://track/` URI is
-translated into a public page after its id is charset-checked — the opaque form
-is the provider's own, so the page has to be constructed. A YouTube watch URL
+mechanisms are allowlists. A `spotify:track:`, `tidal://track/` or
+`qobuz://track/` URI is translated into a public page after its id is
+charset-checked — the opaque form is the provider's own, so the page has to be
+constructed. A YouTube watch URL
 and a NetEase page URL are checked against a host allowlist and then **rebuilt
 from the id**, so `list=`, `index=` and `t=` cannot ride along, a `#/song`
 fragment cannot survive, and the host that is published is one this daemon
@@ -420,7 +421,7 @@ The artist follows a different precedence, because no artist id exists anywhere
 in the pipeline: providers do not hand one to a plugin, and `ProviderMeta` never
 crosses that boundary. So the artist links to the provider's own artist search
 for that name when the path identified one **and that provider has a confirmed
-search route** — four of the eight do not, and for those the artist falls
+search route** — five of the nine do not, and for those the artist falls
 through to the tiers below — otherwise to the exact artist page when
 Last.fm supplies one, otherwise to Last.fm's search — which makes the artist
 linkable in more cases than the track is, since the last two tiers need neither

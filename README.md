@@ -356,9 +356,9 @@ Where a link cannot be resolved, the card falls back to a Last.fm **search**,
 which needs no key. So without one, a local track still offers a working search
 button and a clickable artist, while a Spotify, YouTube or SoundCloud track is
 linked in full — its page, its artist, and its button all point at that
-service. A Tidal, Yandex Music, NetEase or Mixcloud track keeps its page and
-its button, and leaves the artist to Last.fm — its exact artist page when a key
-resolves one, and the search otherwise.
+service. A Tidal, Yandex Music, Qobuz, NetEase or Mixcloud track keeps its page
+and its button, and leaves the artist to Last.fm — its exact artist page when a
+key resolves one, and the search otherwise.
 
 The lookup is skipped entirely when the provider already supplies both links
 and the card has artwork — most Spotify and YouTube tracks — because Last.fm
@@ -386,7 +386,7 @@ The providers Cliamp offers, and what the card does with each:
 | Jellyfin | Last.fm | — | Last.fm |
 | Emby | Last.fm | — | Last.fm |
 | Audiobookshelf | Last.fm | — | Last.fm |
-| Qobuz | Last.fm | — | Last.fm |
+| Qobuz | Last.fm | provider page | Last.fm |
 
 `from Cliamp` is the artwork Cliamp holds for the track, and `video thumbnail`
 is derived from the video id; neither needs a key. Every other image comes from
@@ -394,8 +394,8 @@ Last.fm when the key is set, and from the community-maintained static asset
 when it is not. In a link column, `Last.fm` is the exact page with a key and the
 search without one, and a dash means that provider's path is published nowhere
 at all: a local file has no public page, a podcast episode and a radio stream
-have no stable identity, and the self-hosted servers and Qobuz resolve their
-streams through URLs that carry a live credential. `Radio` covers Cliamp's
+have no stable identity, and the self-hosted servers resolve their streams
+through URLs that carry a live credential. `Radio` covers Cliamp's
 built-in channels as well as your own stations. `YouTube (All)` is Cliamp's
 third YouTube choice and needs no row of its own: it lists every playlist,
 music and video alike, where YouTube and YouTube Music keep to one kind each,
