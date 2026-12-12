@@ -46,13 +46,39 @@ func togglePresence(host presenceHost) (bool, error) {
 // leaves the retained stopped document in place, so playback events are
 // silently dropped until the user shows the card again. The first return value
 // reports whether the publish was suppressed.
-func publishUnlessHidden(host interface{ Hidden() (bool, error) }, publish func() error) (bool, error) {
-	hidden, err := host.Hidden()
-	if err != nil {
-		return false, err
+//
+// A flag read that fails publishes anyway and returns the read error as warning:
+// the card is the plugin's primary job, so a broken store must not silence it.
+// The caller logs warning at most once. err is the publish's own failure.
+func publishUnlessHidden(host interface{ Hidden() (bool, error) }, publish func() error) (suppressed bool, warning, err error) {
+	hidden, hiddenErr := host.Hidden()
+	if hiddenErr != nil {
+		return false, hiddenErr, publish()
 	}
 	if hidden {
-		return true, nil
+		return true, nil, nil
 	}
-	return false, publish()
+	return false, nil, publish()
+}
+
+// presenceWarner latches the last presence read warning, so a per-second event
+// stream logs one line per distinct failure instead of one per beat. Cliamp
+// serializes callbacks, so one instance updates it alone. A successful read
+// clears the latch, which lets the same failure log again after a recovery.
+type presenceWarner struct {
+	last string
+}
+
+// note records a read error and reports whether it has not been logged yet. A
+// nil error clears the latch.
+func (w *presenceWarner) note(err error) bool {
+	if err == nil {
+		w.last = ""
+		return false
+	}
+	if err.Error() == w.last {
+		return false
+	}
+	w.last = err.Error()
+	return true
 }
