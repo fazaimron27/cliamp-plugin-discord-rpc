@@ -257,15 +257,37 @@ type Button struct {
 // Build creates a Listening activity. StartedAt is derived from the plugin
 // event timestamp and playback position, so ordinary snapshots preserve the
 // progress timeline while seeks and resumes establish a new anchor.
+//
+// A stream's live metadata can supply either visible line. It becomes details
+// when the track names no title, and it becomes the artist line when the track
+// names no artist; it is never repeated, so a station that sends one string for
+// both fills one line rather than two. A live stream gets no timeline, because
+// there is no end to count down to even when the engine reports a buffered
+// window as a duration.
 func Build(s playback.State, options Options, artworkURL string, links Links, now time.Time) *Activity {
-	artist := s.Artist
-	if strings.TrimSpace(artist) == "" {
-		artist = "Unknown artist"
+	details := strings.TrimSpace(s.Title)
+	streamTitle := ""
+	if s.Stream {
+		streamTitle = strings.TrimSpace(s.StreamTitle)
 	}
+	if details == "" {
+		details = streamTitle
+	}
+
+	artist := strings.TrimSpace(s.Artist)
+	if artist == "" {
+		switch {
+		case streamTitle != "" && streamTitle != details:
+			artist = streamTitle
+		case streamTitle == "":
+			artist = "Unknown artist"
+		}
+	}
+
 	track := trackPage(links)
 	activity := &Activity{
 		Type:              activityTypeListening,
-		Details:           truncateRunes(s.Title, maxDetailsRunes),
+		Details:           truncateRunes(details, maxDetailsRunes),
 		State:             truncateRunes(artist, maxStateRunes),
 		DetailsURL:        track,
 		StateURL:          artistPage(s, links),
@@ -273,17 +295,21 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 		Buttons:           buttons(s, links),
 	}
 
+	tooltip := s.Album
+	if strings.TrimSpace(tooltip) == "" {
+		tooltip = streamTitle
+	}
 	if artworkURL != "" {
-		activity.Assets = &Assets{LargeImage: artworkURL, LargeText: truncateBytes(s.Album, maxFieldBytes), LargeURL: track}
-	} else if options.LargeImage != "" || s.Album != "" {
+		activity.Assets = &Assets{LargeImage: artworkURL, LargeText: truncateBytes(tooltip, maxFieldBytes), LargeURL: track}
+	} else if options.LargeImage != "" || tooltip != "" {
 		text := options.LargeText
-		if s.Album != "" {
-			text = s.Album
+		if tooltip != "" {
+			text = tooltip
 		}
 		activity.Assets = &Assets{LargeImage: options.LargeImage, LargeText: truncateBytes(text, maxFieldBytes), LargeURL: track}
 	}
 
-	if s.Status == "playing" && s.Duration > 0 {
+	if s.Status == "playing" && s.Duration > 0 && !s.Live {
 		start := s.StartedAt
 		if start <= 0 {
 			position := min(max(s.Position, 0), s.Duration)

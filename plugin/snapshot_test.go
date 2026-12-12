@@ -28,18 +28,20 @@ func ptr[T any](value T) *T { return &value }
 // player even when the two disagree.
 func TestBuildSnapshotPrefersEventFields(t *testing.T) {
 	event := playbackEvent{
-		Status:   ptr("playing"),
-		Title:    ptr("Event Title"),
-		Artist:   ptr("Event Artist"),
-		Album:    ptr("Event Album"),
-		Path:     ptr("/event/path.flac"),
-		Year:     ptr(2024.0),
-		Duration: ptr(240.0),
-		Position: ptr(12.0),
-		Stream:   ptr(true),
+		Status:      ptr("playing"),
+		Title:       ptr("Event Title"),
+		Artist:      ptr("Event Artist"),
+		Album:       ptr("Event Album"),
+		Path:        ptr("/event/path.flac"),
+		Year:        ptr(2024.0),
+		Duration:    ptr(240.0),
+		Position:    ptr(12.0),
+		Stream:      ptr(true),
+		StreamTitle: ptr("Event Song"),
+		Live:        ptr(true),
 	}
 	source := &fakeSource{
-		player: playerState{Status: "stopped", Duration: 1, Position: 2},
+		player: playerState{Status: "stopped", Duration: 1, Position: 2, StreamTitle: "Player Song"},
 		track:  trackState{Title: "Player Title", Artist: "Player Artist"},
 	}
 
@@ -56,6 +58,8 @@ func TestBuildSnapshotPrefersEventFields(t *testing.T) {
 		Artist:        "Event Artist",
 		Album:         "Event Album",
 		Path:          "/event/path.flac",
+		StreamTitle:   "Event Song",
+		Live:          true,
 		Year:          2024,
 		Duration:      240,
 		Position:      12,
@@ -75,13 +79,14 @@ func TestBuildSnapshotFallsBackWhenTheEventOmitsFields(t *testing.T) {
 		Album: ptr("Event Album"),
 	}
 	source := &fakeSource{
-		player: playerState{Status: "playing", Duration: 200, Position: 61},
+		player: playerState{Status: "playing", Duration: 200, Position: 61, StreamTitle: "Player Song"},
 		track: trackState{
 			Title:  "Track",
 			Artist: "Artist",
 			Path:   "/music/track.flac",
 			Year:   2020,
 			Stream: true,
+			Live:   true,
 		},
 	}
 
@@ -103,6 +108,12 @@ func TestBuildSnapshotFallsBackWhenTheEventOmitsFields(t *testing.T) {
 	}
 	if snap.Year != 2020 || !snap.Stream {
 		t.Errorf("track metadata did not fill the gaps: %+v", snap)
+	}
+	if snap.StreamTitle != "Player Song" {
+		t.Errorf("stream title = %q; want the player's live metadata", snap.StreamTitle)
+	}
+	if !snap.Live {
+		t.Errorf("snapshot = %+v; want live from track.get", snap)
 	}
 }
 
@@ -280,8 +291,8 @@ func TestSnapshotMarshalsEveryDaemonField(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{
-		"album", "album_art_url", "artist", "duration", "path",
-		"plugin_version", "position", "status", "stream", "title", "year",
+		"album", "album_art_url", "artist", "duration", "live", "path",
+		"plugin_version", "position", "status", "stream", "stream_title", "title", "year",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("snapshot keys = %v, want %v", got, want)

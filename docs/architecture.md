@@ -57,6 +57,10 @@ impersonate another. Each payload is a complete playback snapshot:
 - `year`
 - `duration` and `position` in whole seconds
 - `stream`
+- `stream_title`, a stream's live metadata such as the current song on a radio
+  station; optional, and the Lua plugin on Cliamp 2.5 cannot report it
+- `live`, whether the track has no boundary so a progress bar would be a lie;
+  optional, and likewise absent from the Lua plugin
 - `path`, used only as private local track identity
 - `album_art_url`, the cover Cliamp holds for the track when it has a public
   one; optional, and published only when its host is allowlisted
@@ -277,6 +281,16 @@ client-rendered progress timeline. Paused and stopped playback clear the card.
 Discord cannot freeze an activity timer, so clearing on pause is the reliable
 Spotify-like behavior. Resuming publishes a new timeline anchored to the saved
 position.
+
+A stream can carry only its live metadata: a station row with no track title,
+or a title with no artist. `stream_title` fills the empty line, details first
+and then the artist slot, but never both with the same text, so a station that
+sends one string still gets one line. A livestream `live` snapshot gets no
+timeline even when the engine reports a duration for its buffered window,
+because there is no end to count down to; a zero duration is omitted either
+way. The stream title changes without a track change, so it and the live flag
+are part of the presence key and republish the card when the station's metadata
+moves.
 
 A subscription disconnect clears activity immediately. This handles clean and
 unclean Cliamp exits without heartbeat expiry. The daemon reconnects with

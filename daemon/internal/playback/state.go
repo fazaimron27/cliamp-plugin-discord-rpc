@@ -29,10 +29,17 @@ type State struct {
 	// Discord; the field is carried here so the daemon can use it without a
 	// second IPC request.
 	AlbumArtURL string `json:"album_art_url"`
-	Year        int    `json:"year"`
-	Duration    int64  `json:"duration"`
-	Position    int64  `json:"position"`
-	Stream      bool   `json:"stream"`
+	// StreamTitle is the live metadata a stream reports, such as the current
+	// song on a radio station. It changes without a track change, so it is part
+	// of PresenceKey rather than of the identity fields.
+	StreamTitle string `json:"stream_title"`
+	// Live says the track has no boundary, so a progress bar cannot describe it.
+	// Older plugins omit both fields.
+	Live     bool  `json:"live"`
+	Year     int   `json:"year"`
+	Duration int64 `json:"duration"`
+	Position int64 `json:"position"`
+	Stream   bool  `json:"stream"`
 	// PluginVersion is the release that published this snapshot. It is reporting
 	// metadata for mismatched-pairing detection, not part of the track, so it is
 	// absent from PresenceKey and TrackKey. Older plugins omit it.
@@ -65,6 +72,7 @@ func (s State) Validate() error {
 		{s.Album, 4096},
 		{s.Path, 16384},
 		{s.AlbumArtURL, 8192},
+		{s.StreamTitle, 4096},
 		{s.PluginVersion, 32},
 	}
 	for _, field := range text {
@@ -83,9 +91,18 @@ func (s State) Validate() error {
 	return nil
 }
 
-// IsPlaying reports whether the snapshot should currently be visible.
+// IsPlaying reports whether the snapshot should currently be visible. A live
+// stream with no title of its own is still playing when it carries a stream
+// title; clearing it would make the card vanish whenever the station sent
+// metadata and the track did not.
 func (s State) IsPlaying() bool {
-	return s.Status == "playing" && strings.TrimSpace(s.Title) != ""
+	if s.Status != "playing" {
+		return false
+	}
+	if strings.TrimSpace(s.Title) != "" {
+		return true
+	}
+	return s.Stream && strings.TrimSpace(s.StreamTitle) != ""
 }
 
 // TrackKey identifies the source track without exposing its path to Discord.
@@ -110,8 +127,8 @@ func (s State) PresenceKey() string {
 		return "clear"
 	}
 	return strings.Join([]string{
-		s.Status, s.Title, s.Artist, s.Album,
+		s.Status, s.Title, s.Artist, s.Album, s.StreamTitle,
 		strconv.FormatInt(s.Duration, 10), strconv.FormatInt(s.StartedAt, 10),
-		strconv.FormatBool(s.Stream),
+		strconv.FormatBool(s.Stream), strconv.FormatBool(s.Live),
 	}, "\x00")
 }

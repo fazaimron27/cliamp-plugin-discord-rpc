@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -75,9 +76,19 @@ func runScenario(t *testing.T, scenario string) pluginRun {
 	return run
 }
 
-// stateKeys reports the JSON keys playback.State accepts, which is exactly the
-// set the plugin has to publish. Fields tagged `json:"-"` are derived by the
-// daemon and are deliberately not part of the wire contract.
+// luaOptionalKeys are snapshot fields the daemon accepts but the Lua plugin on
+// Cliamp 2.5 cannot report: that host exposes no live flag and no stream title,
+// so the plugin leaves both out. Every other key is required, so a field added
+// to State fails this harness until the Lua plugin publishes it or the field is
+// added here with a reason.
+var luaOptionalKeys = map[string]bool{
+	"live":         true,
+	"stream_title": true,
+}
+
+// stateKeys reports the JSON keys playback.State accepts. Fields tagged
+// `json:"-"` are derived by the daemon and are deliberately not part of the
+// wire contract.
 func stateKeys(t *testing.T) []string {
 	t.Helper()
 	stateType := reflect.TypeOf(playback.State{})
@@ -137,12 +148,16 @@ func TestPluginPayloadSatisfiesDaemonContract(t *testing.T) {
 				}
 				gotKeys := make([]string, 0, len(object))
 				for key := range object {
+					if !slices.Contains(wantKeys, key) {
+						t.Errorf("snapshot %d publishes %q, which the daemon does not accept", index, key)
+					}
 					gotKeys = append(gotKeys, key)
 				}
-				sort.Strings(gotKeys)
-				if !reflect.DeepEqual(gotKeys, wantKeys) {
-					t.Errorf("snapshot %d publishes keys %v, daemon accepts %v",
-						index, gotKeys, wantKeys)
+				for _, key := range wantKeys {
+					if slices.Contains(gotKeys, key) || luaOptionalKeys[key] {
+						continue
+					}
+					t.Errorf("snapshot %d omits %q, which this plugin must publish", index, key)
 				}
 			}
 		})
