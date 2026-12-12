@@ -25,6 +25,20 @@ import (
 // could carry a credential. The cost is deliberate: podcast artwork, whose host
 // is whatever the publisher's feed points at, is refused and falls back to
 // Last.fm. Anything added here is a host whose URLs are public by construction.
+//
+// The list was checked against the twelve official provider repositories on
+// 2026-12-13. Only two of them hand a remote cover to the snapshot: Spotify's
+// images arrive on i.scdn.co, and Mixcloud's on thumbnailer.mixcloud.com. Every
+// other provider either publishes no cover at all (Tidal, Yandex, Qobuz,
+// SoundCloud, NetEase, Lyrion, Telegram, Audiobookshelf, Plex, Jellyfin, Emby)
+// or exposes it only through a provider method Cliamp calls for its own UI
+// (iBroadcast's ArtworkFor), which never reaches the snapshot or state.get.
+// Embedded art is a file:// cache path, which Discord cannot render. So there
+// is no third host to add from this side: widening this list waits for a
+// provider to publish a public URL in album_art_url first. resources.tidal.com,
+// avatars.yandex.net and static.qobuz.com are the expected hosts when that
+// happens, and each must be confirmed against a real response before it earns
+// a row here.
 var artHosts = map[string]bool{
 	"i.scdn.co":                true,
 	"thumbnailer.mixcloud.com": true,

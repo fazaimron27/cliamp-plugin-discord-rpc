@@ -308,6 +308,14 @@ publisher's feed points at, and local artwork, which is a `file://` URL, are
 refused and those tracks fall back to Last.fm. Anything added to the list is a
 host whose URLs are public by construction.
 
+The list is short because the snapshot rarely carries a remote cover. Of
+Cliamp's providers, only Spotify and Mixcloud publish one. The rest either omit
+it or expose it solely through a method Cliamp calls for its own UI, and
+embedded art is a `file://` cache path Discord cannot render. Widening the
+allowlist is therefore a provider change first; guessing a CDN host from a
+provider's public page would put an unverified destination on the card, and
+Last.fm remains the tier for those tracks until a provider emits a real URL.
+
 A non-empty snapshot cover that fails those rules is a miss, not a reason to ask
 the player again: the player answers from the same state and would report the
 same value, so the second request would only cost its timeout.
