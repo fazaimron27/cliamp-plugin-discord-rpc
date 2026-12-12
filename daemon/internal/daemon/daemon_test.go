@@ -1233,3 +1233,187 @@ func TestRunReportsAnOutageFoundWhileQuiet(t *testing.T) {
 		t.Fatalf("an outage found while quiet was reported %d times, want 1:\n%s", count, logs.String())
 	}
 }
+
+// artworkRequest is where the card's coverage is decided. The provider must own
+// both links and an image must already be known before Last.fm can be skipped;
+// a missing artist route or an unpublishable cover leaves a field open, and the
+// lookup still has something to add.
+func TestArtworkRequestMarksOnlyCoveredTracks(t *testing.T) {
+	cases := []struct {
+		name  string
+		state playback.State
+		want  bool
+	}{
+		{
+			name:  "spotify with a snapshot cover",
+			state: playback.State{Path: "spotify:track:4uLU6hMCjMI75M1A2tKUQC", Artist: "AC/DC", Title: "Track", AlbumArtURL: "https://i.scdn.co/image/x"},
+			want:  true,
+		},
+		{
+			name:  "youtube with a derived thumbnail",
+			state: playback.State{Path: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Artist: "A", Title: "T"},
+			want:  true,
+		},
+		{
+			name:  "soundcloud without an image",
+			state: playback.State{Path: "https://soundcloud.com/user/track", Artist: "A", Title: "T"},
+			want:  false,
+		},
+		{
+			name:  "mixcloud without an artist search",
+			state: playback.State{Path: "https://www.mixcloud.com/user/show/", Artist: "A", Title: "T", AlbumArtURL: "https://thumbnailer.mixcloud.com/x"},
+			want:  false,
+		},
+		{
+			name:  "tidal without an artist search",
+			state: playback.State{Path: "tidal://track/123", Artist: "A", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"},
+			want:  false,
+		},
+		{
+			name:  "local track with a cover",
+			state: playback.State{Path: "/music/song.flac", Artist: "A", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"},
+			want:  false,
+		},
+		{
+			name:  "spotify with a refused cover",
+			state: playback.State{Path: "spotify:track:4uLU6hMCjMI75M1A2tKUQC", Artist: "A", Title: "T", AlbumArtURL: "https://podcast.example.com/cover.jpg"},
+			want:  false,
+		},
+		{
+			name:  "spotify with no artist",
+			state: playback.State{Path: "spotify:track:4uLU6hMCjMI75M1A2tKUQC", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"},
+			want:  false,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := artworkRequest(testCase.state).Covered; got != testCase.want {
+				t.Errorf("Covered = %v, want %v", got, testCase.want)
+			}
+		})
+	}
+}
+
+// The loop has to carry the decision to the resolver; the predicate is only
+// half the change.
+func TestRunPassesTheCoverageDecisionToTheResolver(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	session := serveCliampSession(t, socket)
+	lookup := &countingArtwork{}
+	startDaemon(t, socket, lookup, time.Hour)
+
+	snapshot := playingSnapshot("Track")
+	snapshot["path"] = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+	snapshot["album_art_url"] = "https://i.scdn.co/image/x"
+	session.publish(t, snapshot)
+
+	waitFor(t, "the coverage decision to reach the resolver", func() bool {
+		return lookup.lastRequest().Covered
+	})
+}
+
+// failingArtwork answers every lookup with the test's current error and info, so
+// a provider failure can be driven without a network.
+type failingArtwork struct {
+	mu       sync.Mutex
+	err      error
+	info     artwork.TrackInfo
+	requests int
+}
+
+func (f *failingArtwork) Resolve(_ context.Context, _ artwork.Request, report func(artwork.TrackInfo, error)) {
+	f.mu.Lock()
+	f.requests++
+	err, info := f.err, f.info
+	f.mu.Unlock()
+	report(info, err)
+}
+
+func (f *failingArtwork) answer(err error, info artwork.TrackInfo) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err, f.info = err, info
+}
+
+func (f *failingArtwork) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests
+}
+
+// A provider failure is a state of the provider, not an event of the track, so
+// it is reported once and then held until the failure changes or a lookup
+// succeeds. Before this, a Pro-less key wrote one line per track change.
+//
+// The failure the test changes to is also the one it repeats after the success.
+// That is what isolates the clear: repeating the first failure would be logged
+// either way, since it differs from whatever the latch remembers, which is not
+// evidence that success reset anything.
+func TestRunLogsALastFMFailureOncePerEpisode(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	session := serveCliampSession(t, socket)
+	lookup := &failingArtwork{}
+	logs, logger := captureLog()
+	const failure = "Last.fm error 33: Pro Required"
+	lookup.answer(errors.New(failure), artwork.TrackInfo{})
+	client := newFakeDiscord()
+	startDaemonWith(t, socket, lookup, time.Hour, client, logger)
+
+	session.publish(t, playingSnapshot("First"))
+	waitFor(t, "the first failure to be logged", func() bool {
+		return strings.Count(logs.String(), failure) == 1
+	})
+
+	session.publish(t, playingSnapshot("Second"))
+	waitFor(t, "the second track to reach Discord", func() bool {
+		for _, activity := range client.snapshot() {
+			if activity.Details == "Second" {
+				return true
+			}
+		}
+		return false
+	})
+	if got := strings.Count(logs.String(), failure); got != 1 {
+		t.Fatalf("the same failure was logged %d times; want 1", got)
+	}
+
+	const changed = "Last.fm returned HTTP 500 Internal Server Error"
+	lookup.answer(errors.New(changed), artwork.TrackInfo{})
+	session.publish(t, playingSnapshot("Third"))
+	waitFor(t, "the changed failure to be logged", func() bool {
+		return strings.Count(logs.String(), changed) == 1
+	})
+
+	session.publish(t, playingSnapshot("Fourth"))
+	waitFor(t, "the repeated changed failure to be suppressed", func() bool {
+		for _, activity := range client.snapshot() {
+			if activity.Details == "Fourth" {
+				return true
+			}
+		}
+		return false
+	})
+	if got := strings.Count(logs.String(), changed); got != 1 {
+		t.Fatalf("the repeated failure was logged %d times; want 1", got)
+	}
+
+	lookup.answer(nil, artwork.TrackInfo{TrackURL: "https://www.last.fm/music/A/_/T"})
+	session.publish(t, playingSnapshot("Fifth"))
+	waitFor(t, "the successful lookup to reach Discord", func() bool {
+		for _, activity := range client.snapshot() {
+			if activity.DetailsURL == "https://www.last.fm/music/A/_/T" {
+				return true
+			}
+		}
+		return false
+	})
+
+	lookup.answer(errors.New(changed), artwork.TrackInfo{})
+	session.publish(t, playingSnapshot("Sixth"))
+	waitFor(t, "the failure after a success to be logged again", func() bool {
+		return strings.Count(logs.String(), changed) == 2
+	})
+	if asked := lookup.count(); asked < 6 {
+		t.Fatalf("lookups = %d; the test did not drive every track", asked)
+	}
+}

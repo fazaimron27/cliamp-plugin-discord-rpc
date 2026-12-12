@@ -95,3 +95,12 @@ func artworkURL(raw string) string {
 	}
 	return raw
 }
+
+// Usable reports whether raw is an artwork URL this daemon may publish: HTTPS,
+// carrying no credential, and naming a host on the allowlist. The resolver asks
+// it of every candidate image, and the run loop asks it of the snapshot cover
+// before deciding whether Last.fm could add anything. Both are the same
+// question, so both go through the same rule.
+func Usable(raw string) bool {
+	return artworkURL(raw) != ""
+}

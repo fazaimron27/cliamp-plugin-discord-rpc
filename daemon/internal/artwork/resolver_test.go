@@ -320,3 +320,124 @@ func TestResolverReportsOnceWhenNoSourceIsFree(t *testing.T) {
 		t.Errorf("Resolve() reported %d times for a path no free source answers; want 1", reports)
 	}
 }
+
+// A covered request is the reason this lookup exists: the provider owns both
+// pages the card renders and the snapshot already carries a publishable cover,
+// so Last.fm could change nothing. The request count is the assertion — the
+// merged answer would look the same either way, because the provider links and
+// the cover both outrank Last.fm.
+func TestResolverCoveredSkipsLastFMAndUsesTheSnapshotCover(t *testing.T) {
+	const cover = "https://i.scdn.co/image/x"
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		_, _ = w.Write([]byte(`{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`))
+	}))
+	defer server.Close()
+
+	reports := 0
+	resolver := artwork.Resolver{
+		LastFM: artwork.NewLastFM("key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client())),
+	}
+	resolver.Resolve(context.Background(), artwork.Request{
+		Path:        "spotify:track:abc",
+		Artist:      "A",
+		Title:       "T",
+		AlbumArtURL: cover,
+		Covered:     true,
+	}, func(info artwork.TrackInfo, err error) {
+		reports++
+		if err != nil {
+			t.Errorf("Resolve() error = %v; a covered lookup must not fail", err)
+		}
+		if info.Image != cover {
+			t.Errorf("Image = %q; want the snapshot cover", info.Image)
+		}
+		if info.TrackURL != "" || info.ArtistURL != "" {
+			t.Errorf("links = %+v; want no Last.fm pages on a covered lookup", info)
+		}
+	})
+	if requests != 0 {
+		t.Errorf("Last.fm requests = %d; want 0 for a covered track", requests)
+	}
+	if reports != 1 {
+		t.Errorf("reports = %d; want 1", reports)
+	}
+}
+
+// A derived thumbnail is free, so a covered video path reports it without a
+// request even when the snapshot carries no cover.
+func TestResolverCoveredSkipsLastFMAndUsesTheDerivedThumbnail(t *testing.T) {
+	const thumbnail = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		_, _ = w.Write([]byte(`{"track":{"url":"https://www.last.fm/music/A/_/T"}}`))
+	}))
+	defer server.Close()
+
+	resolver := artwork.Resolver{
+		Derived: func(string) (string, bool) { return thumbnail, true },
+		LastFM:  artwork.NewLastFM("key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client())),
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path:    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+		Artist:  "A",
+		Title:   "T",
+		Covered: true,
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if requests != 0 {
+		t.Errorf("Last.fm requests = %d; want 0 for a covered video", requests)
+	}
+	if info.Image != thumbnail {
+		t.Errorf("Image = %q; want the derived thumbnail", info.Image)
+	}
+}
+
+// Covered is a hint the resolver verifies rather than a command it obeys. A
+// caller that marks a request covered but supplies no usable image must still
+// get the normal lookup, or the card would publish with no picture and no
+// explanation.
+func TestResolverCoveredWithoutAnImageFallsBackToLastFM(t *testing.T) {
+	cases := []struct {
+		name string
+		art  string
+	}{
+		{"empty cover", ""},
+		{"refused host", "https://podcast.example.com/cover.jpg"},
+		{"insecure cover", "http://i.scdn.co/image/x"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				_, _ = w.Write([]byte(`{"track":{"url":"https://www.last.fm/music/A/_/T"}}`))
+			}))
+			defer server.Close()
+
+			resolver := artwork.Resolver{
+				LastFM: artwork.NewLastFM("key", artwork.WithEndpoint(server.URL), artwork.WithHTTPClient(server.Client())),
+			}
+			info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+				Path:        "spotify:track:abc",
+				Artist:      "A",
+				Title:       "T",
+				AlbumArtURL: testCase.art,
+				Covered:     true,
+			})
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			if requests != 1 {
+				t.Errorf("Last.fm requests = %d; want the fallback lookup", requests)
+			}
+			if info.TrackURL != "https://www.last.fm/music/A/_/T" {
+				t.Errorf("TrackURL = %q; want the fallback page", info.TrackURL)
+			}
+		})
+	}
+}

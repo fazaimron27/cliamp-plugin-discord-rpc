@@ -186,3 +186,27 @@ func TestPlayerTreatsAFailedRequestAsAbsence(t *testing.T) {
 		t.Errorf("Resolve() Image = %q; want an empty image", info.Image)
 	}
 }
+
+// Usable is the same rule the resolver applies to a candidate image, exported
+// for the loop's coverage decision. It must accept exactly the allowlisted
+// hosts and nothing that merely looks like one.
+func TestUsableMatchesTheArtworkAllowlist(t *testing.T) {
+	cases := []struct {
+		url  string
+		want bool
+	}{
+		{"https://i.scdn.co/image/x", true},
+		{"https://thumbnailer.mixcloud.com/x", true},
+		{"https://I.SCDN.CO/image/x", true},
+		{"http://i.scdn.co/image/x", false},
+		{"https://i.scdn.co.evil.example/image/x", false},
+		{"https://m.i.scdn.co/image/x", false},
+		{"https://user:pass@i.scdn.co/image/x", false},
+		{"", false},
+	}
+	for _, testCase := range cases {
+		if got := artwork.Usable(testCase.url); got != testCase.want {
+			t.Errorf("Usable(%q) = %v, want %v", testCase.url, got, testCase.want)
+		}
+	}
+}

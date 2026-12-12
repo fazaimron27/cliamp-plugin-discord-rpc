@@ -318,6 +318,15 @@ exactly that reason: a source that won the image and answered with its own
 result whole would drop both pages, which would cost Spotify and Mixcloud their
 exact track and artist links the moment they gained artwork.
 
+A request that already has those two things — the provider's track page, the
+provider's artist route, and an image — skips Last.fm altogether. Nothing the
+lookup could return would render: the provider links outrank both Last.fm pages
+and the image is already known. The decision is a pure parse of the path and a
+check of the snapshot cover, so it costs no request; it is the reason a
+Pro-gated provider is not contacted once per Spotify track. The resolver still
+verifies the image, so a caller that marks a request covered without a
+publishable cover falls back to the normal merge rather than publishing nothing.
+
 Last.fm's response carries the two pages alongside the image, so reading them
 costs no request the artwork did not already make. What a lookup found is
 remembered with an expiry: an entry naming an image is reused for an hour, while

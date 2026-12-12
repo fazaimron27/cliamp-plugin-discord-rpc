@@ -30,7 +30,8 @@ import (
 // The fields fall into three groups, and the order below is that grouping. The
 // first is fixed for the loop's whole life and is only ever read. The second is
 // the loop's memory, written on one path and read on several. The third is the
-// artwork lookup's channel and the answer it last recorded.
+// artwork lookup's channel, the answer it last recorded, and the latch that
+// keeps a provider failure from being reported once per track.
 //
 // The invariant a type exists to state is that nothing in the second group is
 // trustworthy alone. publishedKey means nothing without publishedAt, which is
@@ -61,9 +62,10 @@ type session struct {
 	watched        versionWatch
 	triedDiscord   bool
 
-	resolved     chan artworkResult
-	artworkTrack string
-	artworkInfo  artwork.TrackInfo
+	resolved      chan artworkResult
+	artworkTrack  string
+	artworkInfo   artwork.TrackInfo
+	lastFMFailure latch
 
 	refreshTimer *time.Timer
 	cliampTimer  *time.Timer
@@ -135,19 +137,12 @@ func (s *session) loop(ctx context.Context) error {
 			if result.track != s.artworkTrack {
 				continue
 			}
-			if result.err != nil {
-				s.logger.Printf("resolve Last.fm artwork: %v", result.err)
-			}
+			s.observeArtwork(result)
 			s.artworkInfo = result.info
 			s.reconcile(ctx)
 		case <-s.refreshTimer.C:
 			if s.artworkInfo.Image == "" && s.lastState.IsPlaying() {
-				s.requestArtwork(ctx, s.artworkTrack, artwork.Request{
-					Path:        s.lastState.Path,
-					Artist:      s.lastState.Artist,
-					Title:       s.lastState.Title,
-					AlbumArtURL: s.lastState.AlbumArtURL,
-				})
+				s.requestArtwork(ctx, s.artworkTrack, artworkRequest(s.lastState))
 			}
 			s.reconcile(ctx)
 		}
@@ -168,6 +163,30 @@ func (s *session) requestArtwork(ctx context.Context, track string, request artw
 			}
 		})
 	}()
+}
+
+// observeArtwork reports a provider failure once per episode and clears the
+// latch when a lookup succeeds. The key is the error itself, so a different
+// failure — a rejected key becoming a server error, say — is reported again.
+//
+// Success is recognized by the Last.fm pages in the answer, not by the absence
+// of an error. A path the derived source answers is reported once with the free
+// thumbnail before Last.fm has been asked, and that first report is not a
+// successful lookup; clearing on it would let the second report log the same
+// failure again on every such track. The cost of using the pages as the signal
+// is that a lookup which simply found no track — no pages, no error — leaves
+// the latch alone, so one repeat can go unlogged. That is the safe direction:
+// a muted duplicate is cheaper than a line per track.
+func (s *session) observeArtwork(result artworkResult) {
+	if result.err != nil {
+		if s.lastFMFailure.first(result.err.Error()) {
+			s.logger.Printf("resolve Last.fm artwork: %v", result.err)
+		}
+		return
+	}
+	if result.info.TrackURL != "" || result.info.ArtistURL != "" {
+		s.lastFMFailure.clear()
+	}
 }
 
 // unreachableDiscord is the latch key for a Discord the daemon cannot reach. It
@@ -275,12 +294,7 @@ func (s *session) reconcile(ctx context.Context) {
 	if track != s.artworkTrack {
 		s.artworkTrack = track
 		s.artworkInfo = artwork.TrackInfo{}
-		s.requestArtwork(ctx, track, artwork.Request{
-			Path:        s.lastState.Path,
-			Artist:      s.lastState.Artist,
-			Title:       s.lastState.Title,
-			AlbumArtURL: s.lastState.AlbumArtURL,
-		})
+		s.requestArtwork(ctx, track, artworkRequest(s.lastState))
 	}
 	info := s.artworkInfo
 	links := linksFor(s.lastState, info)

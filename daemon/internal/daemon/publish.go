@@ -2,7 +2,8 @@ package daemon
 
 // This file turns a playback snapshot into what the card is built from: the key
 // that decides whether the card is re-sent, the public links a snapshot resolves
-// to, and the anchor its progress timeline starts from.
+// to, the artwork lookup it needs, and the anchor its progress timeline starts
+// from.
 
 import (
 	"time"
@@ -45,6 +46,36 @@ func linksFor(state playback.State, info artwork.TrackInfo) presence.Links {
 		links.ArtistSearchURL = search
 	}
 	return links
+}
+
+// artworkRequest describes the lookup for a snapshot and decides whether the
+// card is already covered. Last.fm can supply a track page, an artist page, and
+// an image, so when the provider owns both pages and an image is already known
+// there is nothing left for it to change. The provider links are a pure parse
+// of the path and the image is either the path's thumbnail or the cover the
+// plugin published, so the decision costs no request.
+//
+// Coverage uses the snapshot cover rather than the player's state.get answer on
+// purpose. A plugin that predates album_art_url leaves the field empty, and
+// asking the player just to decide would add a round trip to the path this is
+// meant to retire; those tracks keep the Last.fm lookup.
+func artworkRequest(state playback.State) artwork.Request {
+	request := artwork.Request{
+		Path:        state.Path,
+		Artist:      state.Artist,
+		Title:       state.Title,
+		AlbumArtURL: state.AlbumArtURL,
+	}
+	link, ok := tracklink.Find(state.Path)
+	if !ok {
+		return request
+	}
+	if _, ok := link.ArtistSearch(state.Artist); !ok {
+		return request
+	}
+	_, derived := tracklink.Artwork(state.Path)
+	request.Covered = derived || artwork.Usable(state.AlbumArtURL)
+	return request
 }
 
 type timelineTracker struct {
