@@ -4,5 +4,19 @@
     "The cliamp-rpcd daemon",
     "The Discord desktop client, signed in"
   ],
-  "next": "Play a track, then run cliamp-rpcd --check."
+  "next": "Play a track, then run cliamp-rpcd --check.",
+  "fields": {
+    "app_id": {
+      "help": "Leave blank for the community Cliamp application."
+    },
+    "lastfm_api_key": {
+      "help": "Optional. Adds exact Last.fm pages and images; the key's owner needs Last.fm Pro."
+    },
+    "large_image": {
+      "help": "Discord application asset key. Leave blank for the default."
+    },
+    "large_text": {
+      "help": "Text shown under the large image. Leave blank for the default."
+    }
+  }
 }
