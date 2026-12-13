@@ -17,10 +17,14 @@ import (
 
 const (
 	activityTypeListening = 2
-	statusDisplayState    = 1
-	maxFieldBytes         = 128
-	maxDetailsRunes       = 48
-	maxStateRunes         = 40
+	// statusDisplayState is the State status display type. The state field
+	// carries the artist, so the member-list line reads "Listening to
+	// Skillet", which is what the official Spotify activity does. Name (0)
+	// would show the application instead, and Details (2) the track title.
+	statusDisplayState = 1
+	maxFieldBytes      = 128
+	maxDetailsRunes    = 48
+	maxStateRunes      = 40
 
 	// minFieldRunes is Discord's floor for the text on an activity. Details,
 	// state and the large-image hover text are each refused below two
@@ -32,7 +36,7 @@ const (
 	// through to be rejected.
 	minFieldRunes = 2
 
-	getCliampLabel  = "Get Cliamp Music Player"
+	getCliampLabel  = "Run Cliamp in your terminal"
 	getCliampURL    = "https://www.cliamp.stream/"
 	lastFMName      = "Last.fm"
 	musicBrainzName = "MusicBrainz"
@@ -42,11 +46,12 @@ const (
 	// catalog the daemon may already have resolved a page from.
 	musicBrainzSearch = "https://musicbrainz.org/search"
 
-	// listenOnPrefix and viewOnPrefix are the two verbs the track button can
-	// carry, one per kind of destination: a provider page is somewhere the track
-	// is played, a Last.fm page is only ever read. See trackTarget.
-	listenOnPrefix = "Listen on "
-	viewOnPrefix   = "View on "
+	// openInPrefix is the one verb the track button carries. It names the action
+	// rather than the destination's kind: the button opens a page whether that
+	// page plays the track (a provider), only describes it (a catalog), or is a
+	// search for it (the last tier), so a single neutral verb is true everywhere.
+	// See trackTarget.
+	openInPrefix = "Open in "
 )
 
 var getCliampButton = Button{Label: getCliampLabel, URL: getCliampURL}
@@ -66,9 +71,8 @@ type Options struct {
 // malformed, so a value that is not known to be a URL must never be sent.
 type Links struct {
 	// Provider names the service ProviderURL belongs to. Only the name is carried
-	// here: the verb in front of it belongs to the destination rather than to the
-	// service, and trackTarget adds it. It is empty when the playback path
-	// matched no allowlist.
+	// here; trackTarget puts the fixed verb in front of it. It is empty when the
+	// playback path matched no allowlist.
 	Provider string
 	// ProviderURL is that service's own page for the track, derived from the
 	// playback path.
@@ -126,19 +130,15 @@ func buttons(s playback.State, links Links) []Button {
 // it. The provider's own page wins whenever the path yielded one, then the
 // catalog track page, then a MusicBrainz search.
 //
-// The label moves with the destination in both of its parts. In the name,
-// because a fixed "View on Last.fm" would be wrong on a provider or a
-// MusicBrainz page, and wrong in the way the reader cannot detect from the
-// card. In the verb, because the two destinations are different kinds of place:
-// a provider page is where the listener goes to play the track again, so the
-// track is listened on there, while a catalog page has no playback at all and
-// is only ever read. "Listen on Last.fm" would be a plain falsehood — and the
-// "View" it replaces was the other mistake, a card that says "Listening to" and
-// then offers a song to look at.
-//
-// Every provider tracklink accepts is a service you play from, which is why the
-// provider tier takes the listening verb unconditionally rather than consulting
-// a list.
+// The label's name moves with the destination, because a fixed "Open in
+// Last.fm" would be wrong on a provider or a MusicBrainz page, and wrong in the
+// way the reader cannot detect from the card. The verb does not move: "Open in"
+// says only that the button opens a page, which is true of a provider that
+// plays the track, a catalog page that only describes it, and the search that
+// is the last tier. Splitting the verb by kind used to say "Listen on" for a
+// provider and "View on" for a catalog, which promised playback that a
+// paywalled or region-locked provider may not deliver and made a catalog page
+// read like something to inspect rather than something to open.
 //
 // The search stays as the last tier on purpose. It is the only one that works
 // with neither a key nor a recognised path, so dropping it would leave anyone
@@ -155,20 +155,20 @@ func buttons(s playback.State, links Links) []Button {
 // to a stream on the same terms as to anything else.
 func trackTarget(s playback.State, links Links) (target, label string) {
 	if links.ProviderURL != "" {
-		return links.ProviderURL, listenOnPrefix + links.Provider
+		return links.ProviderURL, openInPrefix + links.Provider
 	}
 	if links.TrackURL != "" {
-		return links.TrackURL, viewOnPrefix + catalogName(links.Source)
+		return links.TrackURL, openInPrefix + catalogName(links.Source)
 	}
 	artist := strings.TrimSpace(s.Artist)
 	title := strings.TrimSpace(s.Title)
 	if artist == "" || title == "" {
 		return "", ""
 	}
-	return musicBrainzSearchPage("recording", artist+" "+title), viewOnPrefix + musicBrainzName
+	return musicBrainzSearchPage("recording", artist+" "+title), openInPrefix + musicBrainzName
 }
 
-// catalogName is the name the button puts after "View on": the catalog the page
+// catalogName is the name the button puts after "Open in": the catalog the page
 // came from, or Last.fm when the caller named none.
 func catalogName(source string) string {
 	if source == "" {
@@ -254,6 +254,24 @@ type Button struct {
 	URL   string `json:"url"`
 }
 
+// albumTooltip is the text the card's third row carries: the album, or the
+// live stream title when no album is known.
+//
+// Discord renders large_text as a third row, so an album that only repeats the
+// title is left out rather than printed twice. Both sides are trimmed and the
+// comparison ignores case, because a tag reading "Lift Me Up" under a title of
+// "Lift Me Up" is the same words to the reader.
+func albumTooltip(album, title, streamTitle string) string {
+	album = strings.TrimSpace(album)
+	if album == "" {
+		return streamTitle
+	}
+	if strings.EqualFold(album, strings.TrimSpace(title)) {
+		return ""
+	}
+	return album
+}
+
 // Build creates a Listening activity. StartedAt is derived from the plugin
 // event timestamp and playback position, so ordinary snapshots preserve the
 // progress timeline while seeks and resumes establish a new anchor.
@@ -261,9 +279,10 @@ type Button struct {
 // A stream's live metadata can supply either visible line. It becomes details
 // when the track names no title, and it becomes the artist line when the track
 // names no artist; it is never repeated, so a station that sends one string for
-// both fills one line rather than two. A live stream gets no timeline, because
-// there is no end to count down to even when the engine reports a buffered
-// window as a duration.
+// both fills one line rather than two. When neither the track nor the stream
+// names an artist, the state line is left out rather than filled with a
+// placeholder. A live stream gets no timeline, because there is no end to
+// count down to even when the engine reports a buffered window as a duration.
 func Build(s playback.State, options Options, artworkURL string, links Links, now time.Time) *Activity {
 	details := strings.TrimSpace(s.Title)
 	streamTitle := ""
@@ -275,13 +294,8 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 	}
 
 	artist := strings.TrimSpace(s.Artist)
-	if artist == "" {
-		switch {
-		case streamTitle != "" && streamTitle != details:
-			artist = streamTitle
-		case streamTitle == "":
-			artist = "Unknown artist"
-		}
+	if artist == "" && streamTitle != "" && streamTitle != details {
+		artist = streamTitle
 	}
 
 	track := trackPage(links)
@@ -295,10 +309,7 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 		Buttons:           buttons(s, links),
 	}
 
-	tooltip := s.Album
-	if strings.TrimSpace(tooltip) == "" {
-		tooltip = streamTitle
-	}
+	tooltip := albumTooltip(s.Album, s.Title, streamTitle)
 	if artworkURL != "" {
 		activity.Assets = &Assets{LargeImage: artworkURL, LargeText: truncateBytes(tooltip, maxFieldBytes), LargeURL: track}
 	} else if options.LargeImage != "" || tooltip != "" {

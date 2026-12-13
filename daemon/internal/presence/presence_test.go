@@ -30,7 +30,7 @@ func TestPresenceBuildsPlayingActivity(t *testing.T) {
 	if activity.Timestamps == nil || activity.Timestamps.Start != 970 || activity.Timestamps.End != 1210 {
 		t.Fatalf("timestamps = %+v", activity.Timestamps)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "View on MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" || activity.Buttons[1].Label != "Get Cliamp Music Player" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" || activity.Buttons[1].Label != "Run Cliamp in your terminal" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
 		t.Fatalf("buttons = %+v", activity.Buttons)
 	}
 }
@@ -63,7 +63,7 @@ func TestPresenceOmitsTrackButtonWhenNotLinkable(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			activity := presence.Build(testCase.state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
-			if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Get Cliamp Music Player" || activity.Buttons[0].URL != "https://www.cliamp.stream/" {
+			if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" || activity.Buttons[0].URL != "https://www.cliamp.stream/" {
 				t.Fatalf("buttons = %+v", activity.Buttons)
 			}
 		})
@@ -71,20 +71,44 @@ func TestPresenceOmitsTrackButtonWhenNotLinkable(t *testing.T) {
 }
 
 // With no artwork and no artist, the activity falls back to the configured
-// asset and to "Unknown artist", while an album still supplies the large image
-// text.
+// asset, omits the artist line rather than naming a placeholder, and still
+// takes the album for the large image text.
 func TestPresenceUsesFallbacks(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Track", Album: "Album", Duration: 10, StartedAt: 1000}
 	activity := presence.Build(state, presence.Options{LargeImage: "cliamp", LargeText: "Cliamp"}, "", presence.Links{}, time.Unix(1000, 0))
-	if activity.State != "Unknown artist" || activity.Assets.LargeImage != "cliamp" || activity.Assets.LargeText != "Album" {
-		t.Fatalf("activity = %+v", activity)
+	if activity.State != "" || activity.StateURL != "" {
+		t.Fatalf("artist line = %q at %q; want both omitted", activity.State, activity.StateURL)
+	}
+	if activity.Assets.LargeImage != "cliamp" || activity.Assets.LargeText != "Album" {
+		t.Fatalf("assets = %+v", activity.Assets)
+	}
+}
+
+// Discord renders large_text as a third row, so an album that only repeats the
+// title would put the same words on the card twice. It is dropped, while an
+// album that differs is still sent.
+func TestPresenceOmitsAnAlbumThatRepeatsTheTitle(t *testing.T) {
+	for _, album := range []string{"Track", "track", "  Track  "} {
+		t.Run(album, func(t *testing.T) {
+			state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Album: album}
+			activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+			if activity.Assets != nil && activity.Assets.LargeText != "" {
+				t.Fatalf("album %q produced large_text %q; want it omitted", album, activity.Assets.LargeText)
+			}
+		})
+	}
+
+	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Album: "Unleashed"}
+	activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+	if activity.Assets == nil || activity.Assets.LargeText != "Unleashed" {
+		t.Fatalf("assets = %+v; want the differing album kept", activity.Assets)
 	}
 }
 
 // A stream can carry nothing but its live metadata. That metadata is then the
-// card's one line rather than an "Unknown artist" subtitle, and the empty
-// artist must not be repeated underneath it. A live stream also has no end to
-// count down to, so it gets no timeline even when the engine knows a duration.
+// card's one line rather than a placeholder subtitle, and the empty artist must
+// not be repeated underneath it. A live stream also has no end to count down
+// to, so it gets no timeline even when the engine knows a duration.
 func TestPresenceRendersALiveStreamFromItsMetadata(t *testing.T) {
 	state := playback.State{
 		Status: "playing", Stream: true, Live: true,
@@ -96,7 +120,7 @@ func TestPresenceRendersALiveStreamFromItsMetadata(t *testing.T) {
 		t.Errorf("details = %q; want the stream title", activity.Details)
 	}
 	if activity.State != "" {
-		t.Errorf("state = %q; want it omitted rather than repeated or named unknown", activity.State)
+		t.Errorf("state = %q; want it omitted rather than repeated", activity.State)
 	}
 	if activity.Assets == nil || activity.Assets.LargeText != "Artist - Song" {
 		t.Errorf("assets = %+v; want the stream title as the hover text", activity.Assets)
@@ -273,15 +297,16 @@ func TestPresenceOmitsTitleAndArtistBelowDiscordsMinimum(t *testing.T) {
 }
 
 // Two characters is the floor, not a threshold to clear by a margin, so a value
-// of exactly two is published unchanged.
+// of exactly two is published unchanged. The album differs from the title so
+// that the dedupe leaves it in place.
 func TestPresenceKeepsFieldsAtDiscordsMinimum(t *testing.T) {
-	state := playback.State{Status: "playing", Title: "EP", Artist: "EP", Album: "EP"}
+	state := playback.State{Status: "playing", Title: "EP", Artist: "EP", Album: "LP"}
 	activity := presence.Build(state, presence.Options{LargeImage: "cliamp", LargeText: "Cliamp"}, "", presence.Links{}, time.Now())
 
 	if activity.Details != "EP" || activity.State != "EP" {
 		t.Fatalf("details/state = %q/%q; want both kept at two characters", activity.Details, activity.State)
 	}
-	if activity.Assets == nil || activity.Assets.LargeText != "EP" {
+	if activity.Assets == nil || activity.Assets.LargeText != "LP" {
 		t.Fatalf("assets = %+v; want large_text kept at two characters", activity.Assets)
 	}
 }
@@ -294,7 +319,7 @@ func TestPresencePayloadContainsOnlyPublicTrackMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Get Cliamp Music Player") || !strings.Contains(string(data), "View on MusicBrainz") {
+	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Run Cliamp in your terminal") || !strings.Contains(string(data), "Open in MusicBrainz") {
 		t.Fatalf("unexpected activity payload: %s", data)
 	}
 }
@@ -324,8 +349,8 @@ func TestPresenceLinksAProviderTrackToItsOwnService(t *testing.T) {
 	if activity.StateURL != links.ArtistSearchURL {
 		t.Errorf("StateURL = %q; want the provider artist search", activity.StateURL)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Listen on Spotify" || activity.Buttons[0].URL != links.ProviderURL {
-		t.Errorf("buttons = %+v; want Listen on Spotify first", activity.Buttons)
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in Spotify" || activity.Buttons[0].URL != links.ProviderURL {
+		t.Errorf("buttons = %+v; want Open in Spotify first", activity.Buttons)
 	}
 }
 
@@ -349,14 +374,14 @@ func TestPresenceFallsBackToTheLastFmPages(t *testing.T) {
 	if activity.StateURL != links.ArtistURL {
 		t.Errorf("StateURL = %q; want the Last.fm artist page", activity.StateURL)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "View on Last.fm" || activity.Buttons[0].URL != links.TrackURL {
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in Last.fm" || activity.Buttons[0].URL != links.TrackURL {
 		t.Errorf("buttons = %+v; want the Last.fm track page", activity.Buttons)
 	}
 }
 
 // The artist follows the track's destination wherever it can. A provider link
 // is the service the listener is actually playing from, so its search outranks
-// the exact catalog artist page: a card whose button reads "Listen on Spotify"
+// the exact catalog artist page: a card whose button reads "Open in Spotify"
 // and whose artist opens Last.fm is pointing two ways at once. The catalog page
 // takes over for the tracks no provider claims, and the MusicBrainz search
 // covers everything else — so every tier but the last needs neither a key nor
@@ -429,8 +454,8 @@ func TestPresenceLinksAStreamWhenThePathIdentifiesTheTrack(t *testing.T) {
 	}
 	activity := presence.Build(state, presence.Options{}, "", links, time.Unix(1000, 0))
 
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Listen on YouTube" || activity.Buttons[0].URL != links.ProviderURL {
-		t.Fatalf("buttons = %+v; want Listen on YouTube first", activity.Buttons)
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in YouTube" || activity.Buttons[0].URL != links.ProviderURL {
+		t.Fatalf("buttons = %+v; want Open in YouTube first", activity.Buttons)
 	}
 	if activity.DetailsURL != links.ProviderURL {
 		t.Errorf("DetailsURL = %q; want the video", activity.DetailsURL)
@@ -449,7 +474,7 @@ func TestPresenceLinksAKeylessStreamToASearch(t *testing.T) {
 	if len(activity.Buttons) != 2 {
 		t.Fatalf("buttons = %+v; want a track button beside the app one", activity.Buttons)
 	}
-	if activity.Buttons[0].Label != "View on MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" {
+	if activity.Buttons[0].Label != "Open in MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" {
 		t.Errorf("buttons[0] = %+v; want the MusicBrainz search", activity.Buttons[0])
 	}
 }
@@ -467,17 +492,17 @@ func TestPresenceNamesTheCatalogOnTheTrackButton(t *testing.T) {
 		{
 			name:  "a MusicBrainz page is named MusicBrainz",
 			links: presence.Links{TrackURL: "https://musicbrainz.org/recording/1b022e01-4da6-387b-8658-8678046e4cef", Source: "MusicBrainz"},
-			want:  "View on MusicBrainz",
+			want:  "Open in MusicBrainz",
 		},
 		{
 			name:  "a Last.fm page is named Last.fm",
 			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track", Source: "Last.fm"},
-			want:  "View on Last.fm",
+			want:  "Open in Last.fm",
 		},
 		{
 			name:  "an unnamed page reads as Last.fm",
 			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track"},
-			want:  "View on Last.fm",
+			want:  "Open in Last.fm",
 		},
 	}
 	for _, testCase := range cases {

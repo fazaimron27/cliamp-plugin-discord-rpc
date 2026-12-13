@@ -475,12 +475,13 @@ the catalog supplied.
 ## Card Links
 
 The title, the artist, and the album art are links when the daemon knows where
-they should point, and the first button is labelled for its destination in both
-its name and its verb: the name so the card never promises one catalog and then
-opens another, and the verb because only a provider page is a place the track is
-played. A catalog page is read rather than played, so it keeps "View on", and no
-song on the card is offered as something to look at. None of this costs a
-request: each URL is either already in the payload or a string parse of it.
+they should point, and the first button is labelled for its destination: the
+name so the card never promises one catalog and then opens another, with a
+single "Open in" verb in front of it. The verb stays the same whether the page
+plays the track, only describes it, or is a search for it, because the button
+opens a page in every case and "Open" claims no playback the destination cannot
+deliver. None of this costs a request: each URL is either already in the payload
+or a string parse of it.
 
 The track link is the provider's own page when the playback path identifies one,
 otherwise the catalog's exact page when a lookup resolved one, otherwise nothing

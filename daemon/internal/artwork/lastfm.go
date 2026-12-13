@@ -132,8 +132,9 @@ type TrackInfo struct {
 }
 
 // SourceLastFM and SourceMusicBrainz name the two catalogs that can supply the
-// track and artist pages. The button verb stays "View on", because neither page
-// is a place the track is played.
+// track and artist pages. Their button carries the same "Open in" verb as every
+// other destination: the page is opened rather than played, and the verb claims
+// nothing about playback.
 const (
 	SourceLastFM      = "Last.fm"
 	SourceMusicBrainz = "MusicBrainz"
