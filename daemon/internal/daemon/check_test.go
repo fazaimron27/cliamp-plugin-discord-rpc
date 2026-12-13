@@ -250,6 +250,28 @@ func TestCheckStaysQuietOnAMatchingPluginLine(t *testing.T) {
 	}
 }
 
+// A plugin one patch ahead is still the same release line, so the check keeps
+// exit 0, but the line must not claim the halves match: the daemon is a patch
+// behind, and naming that is the point of the diagnostic.
+func TestCheckNamesAPatchSkew(t *testing.T) {
+	pluginLine := strings.TrimPrefix(patchAheadLine(t), "v")
+	socket := serveCheckCliamp(t, pluginLine)
+	cfg := config.Config{ApplicationID: config.DefaultApplicationID, CliampSocket: socket}
+
+	var out bytes.Buffer
+	code := check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", code, out.String())
+	}
+	if want := version.Explain(version.Same, pluginLine, version.Number); !strings.Contains(out.String(), want) {
+		t.Fatalf("a patch skew was not reported as %q:\n%s", want, out.String())
+	}
+	if strings.Contains(out.String(), "matches") {
+		t.Fatalf("a patch skew was reported as matching:\n%s", out.String())
+	}
+}
+
 // configLine returns the report's config probe line. Assertions go through it so
 // that a bare "ok" from another probe cannot satisfy a test about this one.
 func configLine(t *testing.T, report string) string {

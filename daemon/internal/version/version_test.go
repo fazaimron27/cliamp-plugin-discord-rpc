@@ -98,6 +98,24 @@ func TestVersionExplainWordsEveryRelation(t *testing.T) {
 			"plugin v1.8.0 matches daemon v1.8.0",
 		},
 		{
+			"same line, different patch",
+			version.Same,
+			"1.8.1",
+			"plugin v1.8.1 and daemon v1.8.0 are on the same release line; patch differs",
+		},
+		{
+			"same line, patch omitted",
+			version.Same,
+			"1.8",
+			"plugin v1.8 matches daemon v1.8.0",
+		},
+		{
+			"same line, build suffix",
+			version.Same,
+			"1.8.0-dev.1",
+			"plugin v1.8.0-dev.1 matches daemon v1.8.0",
+		},
+		{
 			"plugin behind",
 			version.PluginBehind,
 			"1.4.0",

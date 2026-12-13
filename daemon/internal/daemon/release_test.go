@@ -247,10 +247,11 @@ func TestNewerReleaseWarningNamesTheUpdateCommand(t *testing.T) {
 	}
 }
 
-// The report answers whether a newer release exists, and the three answers are
-// three lines: an up-to-date daemon, one that is behind, and one that could not
-// find out. The last is a warning rather than an "ok", because "I could not
-// tell" is not "there is nothing newer".
+// The report answers whether a newer release exists, and the four answers are
+// four lines: an up-to-date daemon, one that is behind, a local build ahead of
+// the newest published release, and one that could not find out. The last is a
+// warning rather than an "ok", because "I could not tell" is not "there is
+// nothing newer".
 //
 // The patch case is the one that matters most: one patch ahead of the running
 // release is exactly the release this feature exists to notice, and the
@@ -288,6 +289,12 @@ func TestReportReleasePrintsOneLinePerAnswer(t *testing.T) {
 			&fakeRelease{tag: "v" + version.Number},
 			"ok",
 			"v" + version.Number + " is the newest release",
+		},
+		{
+			"a build ahead of the newest release is reported ok",
+			&fakeRelease{tag: "v" + olderLine(t)},
+			"ok",
+			"this build is v" + version.Number + ", ahead of the newest release v" + olderLine(t),
 		},
 		{
 			"a lookup that could not be made warns",
