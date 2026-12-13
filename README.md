@@ -74,6 +74,12 @@ major version and the file type the player loads. That release has not shipped
 yet, so 2.x remains the released line and the Lua plugin is still the one most
 users install.
 
+The loader change is not this project's assumption. bjarneo, the Cliamp author,
+submitted
+[issue #104](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/issues/104),
+which announces that Cliamp 3 loads WebAssembly plugins and ignores the Lua
+file, and asks for the port.
+
 Either way, the plugin and the daemon must be on the same release line. What the
 default transport requires of Cliamp, and what a v1 build answers instead, is in
 [Architecture](docs/architecture.md#pubsub-contract).
