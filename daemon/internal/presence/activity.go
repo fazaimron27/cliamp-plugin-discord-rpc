@@ -46,11 +46,12 @@ const (
 	// catalog the daemon may already have resolved a page from.
 	musicBrainzSearch = "https://musicbrainz.org/search"
 
-	// listenOnPrefix and viewOnPrefix are the two verbs the track button can
-	// carry, one per kind of destination: a provider page is somewhere the track
-	// is played, a Last.fm page is only ever read. See trackTarget.
-	listenOnPrefix = "Listen on "
-	viewOnPrefix   = "View on "
+	// openInPrefix is the one verb the track button carries. It names the action
+	// rather than the destination's kind: the button opens a page whether that
+	// page plays the track (a provider), only describes it (a catalog), or is a
+	// search for it (the last tier), so a single neutral verb is true everywhere.
+	// See trackTarget.
+	openInPrefix = "Open in "
 )
 
 var getCliampButton = Button{Label: getCliampLabel, URL: getCliampURL}
@@ -70,9 +71,8 @@ type Options struct {
 // malformed, so a value that is not known to be a URL must never be sent.
 type Links struct {
 	// Provider names the service ProviderURL belongs to. Only the name is carried
-	// here: the verb in front of it belongs to the destination rather than to the
-	// service, and trackTarget adds it. It is empty when the playback path
-	// matched no allowlist.
+	// here; trackTarget puts the fixed verb in front of it. It is empty when the
+	// playback path matched no allowlist.
 	Provider string
 	// ProviderURL is that service's own page for the track, derived from the
 	// playback path.
@@ -130,19 +130,15 @@ func buttons(s playback.State, links Links) []Button {
 // it. The provider's own page wins whenever the path yielded one, then the
 // catalog track page, then a MusicBrainz search.
 //
-// The label moves with the destination in both of its parts. In the name,
-// because a fixed "View on Last.fm" would be wrong on a provider or a
-// MusicBrainz page, and wrong in the way the reader cannot detect from the
-// card. In the verb, because the two destinations are different kinds of place:
-// a provider page is where the listener goes to play the track again, so the
-// track is listened on there, while a catalog page has no playback at all and
-// is only ever read. "Listen on Last.fm" would be a plain falsehood — and the
-// "View" it replaces was the other mistake, a card that says "Listening to" and
-// then offers a song to look at.
-//
-// Every provider tracklink accepts is a service you play from, which is why the
-// provider tier takes the listening verb unconditionally rather than consulting
-// a list.
+// The label's name moves with the destination, because a fixed "Open in
+// Last.fm" would be wrong on a provider or a MusicBrainz page, and wrong in the
+// way the reader cannot detect from the card. The verb does not move: "Open in"
+// says only that the button opens a page, which is true of a provider that
+// plays the track, a catalog page that only describes it, and the search that
+// is the last tier. Splitting the verb by kind used to say "Listen on" for a
+// provider and "View on" for a catalog, which promised playback that a
+// paywalled or region-locked provider may not deliver and made a catalog page
+// read like something to inspect rather than something to open.
 //
 // The search stays as the last tier on purpose. It is the only one that works
 // with neither a key nor a recognised path, so dropping it would leave anyone
@@ -159,20 +155,20 @@ func buttons(s playback.State, links Links) []Button {
 // to a stream on the same terms as to anything else.
 func trackTarget(s playback.State, links Links) (target, label string) {
 	if links.ProviderURL != "" {
-		return links.ProviderURL, listenOnPrefix + links.Provider
+		return links.ProviderURL, openInPrefix + links.Provider
 	}
 	if links.TrackURL != "" {
-		return links.TrackURL, viewOnPrefix + catalogName(links.Source)
+		return links.TrackURL, openInPrefix + catalogName(links.Source)
 	}
 	artist := strings.TrimSpace(s.Artist)
 	title := strings.TrimSpace(s.Title)
 	if artist == "" || title == "" {
 		return "", ""
 	}
-	return musicBrainzSearchPage("recording", artist+" "+title), viewOnPrefix + musicBrainzName
+	return musicBrainzSearchPage("recording", artist+" "+title), openInPrefix + musicBrainzName
 }
 
-// catalogName is the name the button puts after "View on": the catalog the page
+// catalogName is the name the button puts after "Open in": the catalog the page
 // came from, or Last.fm when the caller named none.
 func catalogName(source string) string {
 	if source == "" {

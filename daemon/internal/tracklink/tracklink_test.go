@@ -624,7 +624,7 @@ func TestEveryProviderFindCanNameHasAnArtistRoute(t *testing.T) {
 // holds until someone adds a provider.
 const (
 	maxButtonLabel = 32
-	labelVerb      = "Listen on "
+	labelVerb      = "Open in "
 )
 
 // TestEveryLinkableProviderNameFitsTheButtonLabel keeps provider names inside

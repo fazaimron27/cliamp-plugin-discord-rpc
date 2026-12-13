@@ -806,7 +806,7 @@ func TestLinksForCarriesTheCatalogName(t *testing.T) {
 		t.Errorf("Source = %q; want %q", links.Source, artwork.SourceMusicBrainz)
 	}
 	activity := presence.Build(state, presence.Options{}, "", links, time.Unix(1000, 0))
-	if len(activity.Buttons) == 0 || activity.Buttons[0].Label != "View on MusicBrainz" {
+	if len(activity.Buttons) == 0 || activity.Buttons[0].Label != "Open in MusicBrainz" {
 		t.Errorf("buttons = %+v; want the MusicBrainz page named", activity.Buttons)
 	}
 }
