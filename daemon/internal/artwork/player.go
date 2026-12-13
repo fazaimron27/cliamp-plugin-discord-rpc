@@ -32,10 +32,14 @@ import (
 // other provider either publishes no cover at all (Tidal, Yandex, Qobuz,
 // SoundCloud, NetEase, Lyrion, Telegram, Audiobookshelf, Plex, Jellyfin, Emby)
 // or exposes it only through a provider method Cliamp calls for its own UI
-// (iBroadcast's ArtworkFor), which never reaches the snapshot or state.get.
-// Embedded art is a file:// cache path, which Discord cannot render. So there
-// is no third provider-published host to add from this side: widening that
-// list waits for a provider to publish a public URL in album_art_url first.
+// (iBroadcast's ArtworkFor). That method does reach the plugin snapshot through
+// artworkURL, but its host is artwork.ibroadcast.com or the artwork_server the
+// owner configured, so it is refused rather than pinned to a host this daemon
+// does not choose. state.get returns the playlist row's raw album_art_url,
+// which is empty for iBroadcast. Embedded art is a file:// cache path, which
+// Discord cannot render. So there is no third provider-published host to add
+// from this side: widening that list waits for a provider to publish a public
+// URL in album_art_url first.
 // resources.tidal.com, avatars.yandex.net and static.qobuz.com are the expected
 // hosts when that happens, and each must be confirmed against a real response
 // before it earns a row here.
