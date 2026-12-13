@@ -11,10 +11,6 @@ import (
 	cliamp "github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/sdk"
 )
 
-// announcementSecs matches the Last.fm plugin's message duration, so a track
-// change and a scrobble linger for the same time.
-const announcementSecs = 10
-
 // lastAnnounced suppresses an immediate repeat of the same line, which a
 // dragged progress bar would otherwise produce once per seek step.
 var lastAnnounced string
@@ -170,18 +166,11 @@ func recordPublish(snap snapshot, haveSnap bool, publishErr error) {
 	}
 }
 
-// announce names the track in Cliamp's status line. Only a card with a track
-// on it is worth naming, so a stopped snapshot says nothing.
+// announce names the track in Cliamp's status line, unless the same line is
+// already showing.
 func announce(snap snapshot) {
-	if snap.Status != "playing" && snap.Status != "paused" {
-		return
-	}
-	name := trackName(snap)
-	if name == "" {
-		return
-	}
-	text := "Broadcasting to Discord: " + name
-	if text == lastAnnounced {
+	text := announcement(snap)
+	if text == "" || text == lastAnnounced {
 		return
 	}
 	lastAnnounced = text
