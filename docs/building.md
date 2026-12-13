@@ -166,6 +166,10 @@ its embedded `cliamp` custom section and fails when the artifact's ID, version,
 events, or permissions drift from the source. Rebuild and recopy the artifact
 whenever `plugin/plugin.json` changes.
 
+Which number moves for which change, and how a release is cut, is the
+[release contract](releasing.md). This section only says where the number is
+written.
+
 ## Comment convention
 
 Comments are written in one voice across the repository, and that voice is
