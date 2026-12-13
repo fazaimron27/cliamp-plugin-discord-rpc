@@ -104,9 +104,19 @@ func Relate(pluginVersion, daemonVersion string) Relation {
 //
 // The sentence carries no trailing punctuation, leaving a caller free to follow
 // it with the remedy for the half it names.
+//
+// A Same relation does not always mean the two values are the same release: the
+// comparison deliberately ignores the patch, so a patch skew is compatible and
+// stays Same. The sentence says "matches" only when the values name one
+// release; when both carry different patches it says they share a release line
+// and the patch differs, so the diagnostic does not claim an equality the halves
+// do not have.
 func Explain(relation Relation, plugin, daemon string) string {
 	switch relation {
 	case Same:
+		if patchDiffers(plugin, daemon) {
+			return fmt.Sprintf("plugin v%s and daemon v%s are on the same release line; patch differs", plugin, daemon)
+		}
 		return fmt.Sprintf("plugin v%s matches daemon v%s", plugin, daemon)
 	case PluginBehind:
 		return fmt.Sprintf("plugin v%s is older than daemon v%s, so the plugin is the half that is behind", plugin, daemon)
@@ -115,6 +125,16 @@ func Explain(relation Relation, plugin, daemon string) string {
 	default:
 		return fmt.Sprintf("plugin v%s is not comparable to daemon v%s", plugin, daemon)
 	}
+}
+
+// patchDiffers reports whether two values name different patches on one release
+// line. A value that does not parse cannot be compared this way, so it reports
+// false and the caller keeps the plainer "matches" sentence; that is what keeps
+// a build suffix such as "1.8.0-dev.1" from reading as a patch skew.
+func patchDiffers(left, right string) bool {
+	_, _, leftPatch, leftOK := releaseNumber(left)
+	_, _, rightPatch, rightOK := releaseNumber(right)
+	return leftOK && rightOK && leftPatch != rightPatch
 }
 
 // Normalize trims a reported version and drops one leading "v", giving the

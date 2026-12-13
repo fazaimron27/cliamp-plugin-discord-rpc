@@ -211,6 +211,12 @@ func reportLine(out io.Writer, status, probe, detail string) {
 // reportRelease prints whether a newer release exists, and does not touch the
 // exit code.
 //
+// It has four answers: this release is the newest, a newer release exists, this
+// build is ahead of the newest published release, or the lookup failed. The
+// ahead case keeps the line faithful when a local build names a version GitHub
+// has not published; without it, the report would print the running version and
+// claim a release that does not exist.
+//
 // A newer release is not a broken setup and neither is a GitHub that could not
 // be reached, so both warn. The contract this file opens with is that a working
 // configuration is never reported as broken, and a user may be gating a start on
@@ -231,8 +237,10 @@ func reportRelease(ctx context.Context, check releaseChecker, out io.Writer) {
 		reportLine(out, "warn", "release", fmt.Sprintf("could not check for a newer release: %v", err))
 	case version.Newer(version.Number, tag):
 		reportLine(out, "warn", "release", newerReleaseWarning(tag))
+	case version.Newer(tag, version.Number):
+		reportLine(out, "ok", "release", fmt.Sprintf("this build is v%s, ahead of the newest release %s", version.Number, tag))
 	default:
-		reportLine(out, "ok", "release", fmt.Sprintf("v%s is the newest release", version.Number))
+		reportLine(out, "ok", "release", fmt.Sprintf("%s is the newest release", tag))
 	}
 }
 
