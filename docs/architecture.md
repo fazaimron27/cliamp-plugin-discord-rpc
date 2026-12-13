@@ -2,10 +2,10 @@
 
 Cliamp Discord RPC is split into a sandboxed plugin and a native Go daemon. The
 plugin observes playback events and hands playback snapshots to the daemon,
-which owns Discord IPC and optional Last.fm requests. Cliamp 3 runs the
-WebAssembly plugin; Cliamp 2.x runs the Lua plugin. Both emit the same snapshot
-on the same retained IPC topic, so nothing downstream knows which one is
-installed.
+which owns Discord IPC and optional Last.fm requests. A Cliamp 3 build runs the
+WebAssembly plugin; the released Cliamp 2.x runs the Lua plugin. Cliamp 3 is the
+next major release and is not out yet. Both emit the same snapshot on the same
+retained IPC topic, so nothing downstream knows which one is installed.
 
 Two transports carry those snapshots. The default is Cliamp's IPC broker, shared
 by both plugin forms. The Lua plugin can also write a state document for Cliamp
@@ -32,19 +32,19 @@ Cliamp 1: discord-rpc.lua with transport = "file"
        -> Discord SET_ACTIVITY
 ```
 
-The root-level `discord-rpc.wasm` is the entrypoint Cliamp 3 installs from this
-repository; `discord-rpc.lua` remains the Cliamp 2.x entrypoint. Each release
-line resolves the `cliamp-plugin-<name>` install source to the file its loader
-reads. The `ipc` transport requires the retained plugin event pub/sub API merged
-into Cliamp's official `main` branch in
+The root-level `discord-rpc.wasm` is the entrypoint a Cliamp 3 build installs
+from this repository; `discord-rpc.lua` remains the Cliamp 2.x entrypoint. Each
+release line resolves the `cliamp-plugin-<name>` install source to the file its
+loader reads. The `ipc` transport requires the retained plugin event pub/sub
+API merged into Cliamp's official `main` branch in
 [`f373776d`](https://github.com/bjarneo/cliamp/commit/f373776d).
 
 The `file` transport is the Lua plugin's Cliamp v1 path: it asks nothing of
 Cliamp beyond `cliamp.fs`. It is not a legacy-only code path in the daemon, and
 it is still selected by the same `plugins.discord-rpc.transport` key the daemon
 reads, so one setting moves both halves. The WebAssembly plugin does not
-implement it: Cliamp 3 always has the pub/sub API, and the port publishes only
-over IPC.
+implement it: a Cliamp 3 build always has the pub/sub API, and the port
+publishes only over IPC.
 
 ## Pub/Sub Contract
 

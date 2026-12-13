@@ -9,7 +9,8 @@ installation, the [README](../README.md) is shorter and needs no Go toolchain.
 - Git and Go 1.26.5 or newer to build Cliamp from its official `main` branch.
 - Go 1.26 or newer to build the WebAssembly plugin.
 - Go 1.25 or newer to build the daemon.
-- Cliamp 3 on `PATH` for `plugins build`, `plugins check`, and `plugins test`.
+- A Cliamp 3 build on `PATH` for `plugins build`, `plugins check`, and
+  `plugins test`; Cliamp 3 is the next major release and is not out yet.
 
 ## Build Cliamp from main
 
@@ -26,9 +27,9 @@ install -Dm755 ./cliamp ~/.local/bin/cliamp
 cd ..
 ```
 
-`main` is Cliamp 3, which loads WebAssembly plugins. The v2.x line loads the
-Lua plugin and is covered by the README's
-[Compatibility](../README.md#compatibility) section.
+`main` is Cliamp 3, the next major release, which loads WebAssembly plugins. It
+is not released yet. The current 2.x line loads the Lua plugin and is covered by
+the README's [Compatibility](../README.md#compatibility) section.
 
 Close any running Cliamp process before replacing its executable, then start it
 again after installing and trusting the plugin.
@@ -39,7 +40,8 @@ still finds an older `cliamp`, that binary is what the daemon will talk to.
 A Cliamp v1 build without the pub/sub API can still run the Lua plugin, over the
 `file` transport; the README's
 [Choose the playback transport](../README.md#choose-the-playback-transport)
-covers that setting. The WebAssembly plugin needs Cliamp 3 and always uses IPC.
+covers that setting. The WebAssembly plugin needs a Cliamp 3 build and always
+uses IPC.
 
 ## Build the daemon
 
@@ -80,7 +82,7 @@ payload or the announcement changes.
 
 ## Install the source checkout
 
-On Cliamp 3, install the WebAssembly file:
+On a Cliamp 3 build, install the WebAssembly file:
 
 ```sh
 install -Dm644 ./discord-rpc.wasm ~/.config/cliamp/plugins/discord-rpc.wasm
@@ -104,8 +106,8 @@ systemctl --user daemon-reload
 
 Restart Cliamp after installing the plugin. When you rebuild or edit the plugin
 later, approve its new hash again with `cliamp plugins trust discord-rpc`, then
-restart Cliamp. On Cliamp 3, `cliamp plugins reload discord-rpc` replaces the
-code in a running player after the new file is approved.
+restart Cliamp. On a Cliamp 3 build, `cliamp plugins reload discord-rpc`
+replaces the code in a running player after the new file is approved.
 
 To remove a source deployment, run the repository's uninstaller from the same
 checkout or specify the matching custom directories:
