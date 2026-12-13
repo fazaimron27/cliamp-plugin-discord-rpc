@@ -15,8 +15,8 @@ daemon is the same either way.
 
 This README covers using the plugin: install, run, configure, troubleshoot.
 Building and internals live under [`docs/`](docs/) —
-[Building from source](docs/building.md) and
-[Architecture](docs/architecture.md).
+[Building from source](docs/building.md), [Architecture](docs/architecture.md),
+and [Releasing](docs/releasing.md) for maintainers.
 
 ## Compatibility
 
