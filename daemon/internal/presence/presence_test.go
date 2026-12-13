@@ -30,7 +30,7 @@ func TestPresenceBuildsPlayingActivity(t *testing.T) {
 	if activity.Timestamps == nil || activity.Timestamps.Start != 970 || activity.Timestamps.End != 1210 {
 		t.Fatalf("timestamps = %+v", activity.Timestamps)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" || activity.Buttons[1].Label != "Get Cliamp Music Player" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" || activity.Buttons[1].Label != "Run Cliamp in your terminal" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
 		t.Fatalf("buttons = %+v", activity.Buttons)
 	}
 }
@@ -63,7 +63,7 @@ func TestPresenceOmitsTrackButtonWhenNotLinkable(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			activity := presence.Build(testCase.state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
-			if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Get Cliamp Music Player" || activity.Buttons[0].URL != "https://www.cliamp.stream/" {
+			if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" || activity.Buttons[0].URL != "https://www.cliamp.stream/" {
 				t.Fatalf("buttons = %+v", activity.Buttons)
 			}
 		})
@@ -319,7 +319,7 @@ func TestPresencePayloadContainsOnlyPublicTrackMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Get Cliamp Music Player") || !strings.Contains(string(data), "Open in MusicBrainz") {
+	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Run Cliamp in your terminal") || !strings.Contains(string(data), "Open in MusicBrainz") {
 		t.Fatalf("unexpected activity payload: %s", data)
 	}
 }

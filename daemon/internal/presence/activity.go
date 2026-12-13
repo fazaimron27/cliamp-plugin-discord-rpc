@@ -36,7 +36,7 @@ const (
 	// through to be rejected.
 	minFieldRunes = 2
 
-	getCliampLabel  = "Get Cliamp Music Player"
+	getCliampLabel  = "Run Cliamp in your terminal"
 	getCliampURL    = "https://www.cliamp.stream/"
 	lastFMName      = "Last.fm"
 	musicBrainzName = "MusicBrainz"
