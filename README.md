@@ -2,9 +2,10 @@
 
 Discord Rich Presence for [Cliamp](https://www.cliamp.stream/). The plugin hands
 playback snapshots to the `cliamp-rpcd` daemon, which forwards them to the local
-Discord desktop client. Cliamp 3 loads the WebAssembly plugin; Cliamp 2.x loads
-the Lua plugin. Both publish the same snapshot over the same retained IPC topic,
-so the daemon is the same either way.
+Discord desktop client. The current Cliamp release, 2.5, loads the Lua plugin.
+Cliamp 3, the next major release, loads the WebAssembly plugin and is not out
+yet. Both publish the same snapshot over the same retained IPC topic, so the
+daemon is the same either way.
 
 ![Cliamp Discord Rich Presence](https://github.com/user-attachments/assets/f16ed6b7-052d-4bd3-b5a3-cdfc8fb64ff5)
 
@@ -19,35 +20,39 @@ Building and internals live under [`docs/`](docs/) —
 
 ## Compatibility
 
-One thing decides which half of the plugin you install, and it is the Cliamp
-version you have:
+Which half of the plugin you install depends on the Cliamp version you run, and
+on whether that version is a release or a Cliamp 3 build:
 
-- **Cliamp v3.x:** install the WebAssembly plugin from this repository. Cliamp
-  loads `discord-rpc.wasm` and ignores `discord-rpc.lua`. This is the default
-  `ipc` transport, and the WebAssembly plugin supports only that transport.
-- **Cliamp v2.x:** install the Lua plugin from this repository. Cliamp loads
-  `discord-rpc.lua` and ignores the WebAssembly file. This is also the default
-  `ipc` transport.
+- **Cliamp 3 (unreleased):** install the WebAssembly plugin from this
+  repository. Cliamp 3 loads `discord-rpc.wasm` and ignores `discord-rpc.lua`.
+  The WebAssembly plugin supports the default `ipc` transport only. Until Cliamp
+  3 ships, this path is for builds of the official `main` branch.
+- **Cliamp 2.x (current release):** install the Lua plugin from this repository.
+  Cliamp 2 loads `discord-rpc.lua` and ignores the WebAssembly file. 2.5 is the
+  latest release, and this is also the default `ipc` transport.
 - **Cliamp v1.x:** install the Lua plugin and set
   [`transport = "file"`](#choose-the-playback-transport). The plugin writes a
   state document instead of publishing one, so it asks nothing of Cliamp beyond
   `cliamp.fs`, and the daemon reads that document.
 
 The plugin API the default transport needs — retained plugin events published
-over IPC — first shipped in Cliamp v2. No v1 release carries it, so on a v1 build
-the `ipc` transport cannot work at all, and no setting makes it. Cliamp 3 adds
-WebAssembly plugins and removes the Lua loader, so the split is both the major
-version and the file type the player loads.
+over IPC — first shipped in Cliamp v2. No v1 release carries it, so on a v1
+build the `ipc` transport cannot work at all, and no setting makes it. Cliamp 3
+adds WebAssembly plugins and removes the Lua loader, so the split is both the
+major version and the file type the player loads. That release has not shipped
+yet, so 2.x remains the released line and the Lua plugin is still the one most
+users install.
 
 Either way, the plugin and the daemon must be on the same release line. What the
 default transport requires of Cliamp, and what a v1 build answers instead, is in
 [Architecture](docs/architecture.md#pubsub-contract).
 
-### Migrate an installed plugin to Cliamp 3
+### Migrate an installed plugin to a Cliamp 3 build
 
-Cliamp 3 ignores the Lua file a v2 install left behind. Install the WebAssembly
-file under the same ID, which keeps the `[plugins.discord-rpc]` configuration:
-it names the section, not the file that reads it.
+When you move to Cliamp 3 (the next major release, not out yet), it ignores the
+Lua file a 2.x install left behind. Install the WebAssembly file under the same
+ID, which keeps the `[plugins.discord-rpc]` configuration: it names the section,
+not the file that reads it.
 
 ```sh
 # only if a WebAssembly copy is already installed
@@ -59,17 +64,18 @@ Cliamp 3 does not list or remove the old Lua file, because its plugin directory
 contains only WebAssembly files; leave that file where it is or delete it by
 hand. The install keeps the same ID, so it reads the existing
 `[plugins.discord-rpc]` section and data store. If you run
-with `transport = "file"` from a v1 install, remove that key before starting
-Cliamp 3, because the WebAssembly plugin publishes only over IPC. See
+with `transport = "file"` from a v1 install, remove that key before starting a
+Cliamp 3 build, because the WebAssembly plugin publishes only over IPC. See
 [Choose the playback transport](#choose-the-playback-transport).
 
 ## Prerequisites
 
-- Cliamp v3.x for the WebAssembly plugin, or Cliamp v2.x for the Lua plugin,
-  on your `PATH` as `cliamp`. A v1 build can use the Lua plugin with the `file`
-  transport instead ([build recipe](docs/building.md#build-cliamp-from-main),
-  which builds the official
-  [`main`](https://github.com/bjarneo/cliamp/tree/main) branch).
+- A Cliamp 3 build for the WebAssembly plugin, or the released Cliamp 2.x for
+  the Lua plugin, on your `PATH` as `cliamp`. Cliamp 3 is the next major release
+  and is not out yet; build it from the official
+  [`main`](https://github.com/bjarneo/cliamp/tree/main) branch with the
+  [build recipe](docs/building.md#build-cliamp-from-main). A v1 build can use
+  the Lua plugin with the `file` transport instead.
 - The Discord desktop client, signed in. Discord in a web browser does not expose
   the local IPC socket Rich Presence uses.
 - `curl`, `gh`, `sha256sum`, `tar`, and `systemctl` when installing from a
@@ -93,16 +99,16 @@ This path installs the plugin through Cliamp and downloads the published
 ### Install the plugin
 
 ```sh
-# Cliamp 3 reads the WebAssembly file; Cliamp 2.x reads the Lua file
+# A Cliamp 3 build reads the WebAssembly file; Cliamp 2.x reads the Lua file
 cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.16.0
 ```
 
 The tag carries both files, so the same command installs the WebAssembly plugin
-on Cliamp 3 and the Lua plugin on Cliamp 2.x. Cliamp 2 does not use the
-WebAssembly file.
+on a Cliamp 3 build and the Lua plugin on the released Cliamp 2.x. Cliamp 2 does
+not use the WebAssembly file.
 
-Cliamp 3 downloads `discord-rpc.wasm` from the repository root and asks you to
-approve its SHA-256 and permissions. The WebAssembly plugin requests no
+A Cliamp 3 build downloads `discord-rpc.wasm` from the repository root and asks
+you to approve its SHA-256 and permissions. The WebAssembly plugin requests no
 permissions. Cliamp 2 downloads `discord-rpc.lua` instead; if your build
 installs without prompting, approve it with:
 
@@ -199,7 +205,7 @@ With [`transport = "file"`](#choose-the-playback-transport), the first line
 names the state document instead of the socket and the second reads `watching
 for Cliamp state in <path>`: the daemon is reading the document rather than
 subscribing to it. That transport belongs to the Lua plugin on Cliamp v1; the
-WebAssembly plugin for Cliamp 3 publishes only over IPC.
+WebAssembly plugin for Cliamp 3 builds publishes only over IPC.
 
 Run `~/.local/bin/cliamp-rpcd --help` for all daemon options, `--version` to
 print the release and exit, `--check` to probe the environment before starting,
@@ -249,7 +255,7 @@ that goes back: an older release is only reachable from GitHub, by hand.
 
 `--update` installs the plugin at the tag it names. The `v1.16.0` tag carries
 `discord-rpc.wasm`, so a reinstall of that tag also fetches the WebAssembly
-plugin on Cliamp 3.
+plugin on a Cliamp 3 build.
 
 Run it from your own shell, not from inside the service: the unit runs with
 `ProtectHome=read-only` and cannot write the binary it would be replacing, so an
@@ -324,8 +330,8 @@ transport = "ipc"      # ipc (default); file is for the Lua plugin on Cliamp 1
 ```
 
 The `transport` and `state_path` keys belong to the Lua plugin. The WebAssembly
-plugin on Cliamp 3 always publishes over IPC, so leave `transport` unset or set
-it to `ipc`.
+plugin on a Cliamp 3 build always publishes over IPC, so leave `transport` unset
+or set it to `ipc`.
 
 ### Set it up from Cliamp
 
@@ -477,12 +483,12 @@ Command-line and environment overrides are also supported; run
 
 Snapshots leave both plugins over Cliamp's IPC broker by default. The `file`
 transport exists for the **Lua plugin on Cliamp v1**, whose plugin API has no
-`p:publish()`. The WebAssembly plugin for Cliamp 3 does not implement it.
+`p:publish()`. The WebAssembly plugin for Cliamp 3 builds does not implement it.
 
-If you carried `transport = "file"` through an upgrade to Cliamp 3, remove the
-key and restart Cliamp. The WebAssembly plugin logs an error and publishes
-nothing while the key is set, and the daemon keeps watching a document nothing
-writes.
+If you carried `transport = "file"` through an upgrade to a Cliamp 3 build,
+remove the key and restart Cliamp. The WebAssembly plugin logs an error and
+publishes nothing while the key is set, and the daemon keeps watching a document
+nothing writes.
 
 On Cliamp v1, the Lua plugin reads this key and so does the daemon, from the
 same `config.toml`, so one setting moves both halves and neither has to be told
@@ -545,8 +551,8 @@ exactly like a broken Cliamp.
 
 ### Ask the plugin what it is doing
 
-Cliamp 3 can run the plugin's own commands, which report what the daemon sees
-before any of it reaches Discord:
+A Cliamp 3 build can run the plugin's own commands, which report what the daemon
+sees before any of it reaches Discord:
 
 ```sh
 cliamp plugins call discord-rpc status
@@ -580,8 +586,8 @@ result        ok (ok)
 `publishable   no` names why: an unsupported transport, an unreadable player, or
 no player state at all. The plugin keeps the last result in Cliamp's plugin store
 so it survives a restart; the record holds no track title, artist, album, or file
-path. These commands belong to the WebAssembly plugin on Cliamp 3; the Lua plugin
-on Cliamp 2.x has no commands.
+path. These commands belong to the WebAssembly plugin on a Cliamp 3 build; the
+Lua plugin on Cliamp 2.x has no commands.
 
 ### Hide presence or open the diagnostics screen
 
@@ -604,8 +610,8 @@ against `plugins/.trust.json`:
 cliamp plugins trust discord-rpc
 ```
 
-The keys belong to the WebAssembly plugin on Cliamp 3; the Lua plugin on Cliamp
-2.x has neither.
+The keys belong to the WebAssembly plugin on a Cliamp 3 build; the Lua plugin on
+Cliamp 2.x has neither.
 
 ### Discord activity does not appear
 
@@ -635,7 +641,8 @@ an older tagged Cliamp v1 release, use the Lua plugin with the
 [`file` transport](#choose-the-playback-transport) instead, which needs no
 pub/sub API.
 
-On Cliamp 3, confirm which file the player loaded and what the plugin logged:
+On a Cliamp 3 build, confirm which file the player loaded and what the plugin
+logged:
 
 ```sh
 cliamp plugins list
@@ -699,9 +706,9 @@ reaches it in `[plugins.discord-rpc]`.
 The plugin hands the daemon a complete playback snapshot whenever Cliamp starts,
 changes track, changes playback state, seeks, or quits. The daemon resolves
 album artwork from the playback path, from Cliamp itself, and through Last.fm
-and MusicBrainz, then updates Discord over its local IPC socket. Cliamp 3 runs
-the WebAssembly plugin; Cliamp 2.x runs the Lua plugin. Both produce the same
-payload.
+and MusicBrainz, then updates Discord over its local IPC socket. A Cliamp 3
+build runs the WebAssembly plugin; the released Cliamp 2.x runs the Lua plugin.
+Both produce the same payload.
 
 By default those snapshots travel over Cliamp's IPC broker, and the subscription
 doubles as the liveness signal: pausing or stopping clears activity, and an
