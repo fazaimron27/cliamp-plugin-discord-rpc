@@ -44,7 +44,7 @@ covers that setting. The WebAssembly plugin needs Cliamp 3 and always uses IPC.
 ## Build the daemon
 
 ```sh
-git clone --branch v1.14.0 --single-branch \
+git clone --branch v1.15.0 --single-branch \
   https://github.com/fazaimron27/cliamp-plugin-discord-rpc.git
 cd cliamp-plugin-discord-rpc
 go test ./...
