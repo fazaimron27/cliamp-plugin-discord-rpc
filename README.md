@@ -18,6 +18,37 @@ Building and internals live under [`docs/`](docs/) —
 [Building from source](docs/building.md), [Architecture](docs/architecture.md),
 and [Releasing](docs/releasing.md) for maintainers.
 
+---
+
+## Contents
+
+- [Compatibility](#compatibility)
+- [Prerequisites](#prerequisites)
+- [Install from release](#install-from-release)
+  - [Install the plugin](#install-the-plugin)
+  - [Install the daemon](#install-the-daemon)
+  - [Uninstall](#uninstall)
+- [Start and verify](#start-and-verify)
+- [Configuration](#configuration)
+  - [Set it up from Cliamp](#set-it-up-from-cliamp)
+  - [Add exact pages and images with Last.fm](#add-exact-pages-and-images-with-lastfm-optional)
+  - [Use a custom Discord application](#use-a-custom-discord-application)
+  - [Choose the playback transport](#choose-the-playback-transport)
+- [Use it](#use-it)
+  - [Ask the plugin what it is doing](#ask-the-plugin-what-it-is-doing)
+  - [Hide presence or open the diagnostics screen](#hide-presence-or-open-the-diagnostics-screen)
+- [Keep it running](#keep-it-running)
+  - [Update an installed copy](#update-an-installed-copy)
+  - [Optional systemd user service](#optional-systemd-user-service)
+- [Troubleshooting](#troubleshooting)
+  - [Discord activity does not appear](#discord-activity-does-not-appear)
+  - [Cliamp rejects the subscription or plugin publishing fails](#cliamp-rejects-the-subscription-or-plugin-publishing-fails)
+  - [The service fails immediately](#the-service-fails-immediately)
+  - [Nothing appears with the file transport](#nothing-appears-with-the-file-transport)
+- [How it works](#how-it-works)
+
+---
+
 ## Compatibility
 
 Which half of the plugin you install depends on the Cliamp version you run, and
@@ -68,6 +99,8 @@ with `transport = "file"` from a v1 install, remove that key before starting a
 Cliamp 3 build, because the WebAssembly plugin publishes only over IPC. See
 [Choose the playback transport](#choose-the-playback-transport).
 
+---
+
 ## Prerequisites
 
 - A Cliamp 3 build for the WebAssembly plugin, or the released Cliamp 2.x for
@@ -90,7 +123,9 @@ static artwork; cover art comes from the player, from provider thumbnails, from
 SoundCloud's own oEmbed document, and from MusicBrainz, and an optional Last.fm
 key adds exact pages and its own images.
 
-## Install v1.16.1 from release
+---
+
+## Install from release
 
 This path installs the plugin through Cliamp and downloads the published
 `v1.16.1` daemon. Go is not required. To build from source instead, see
@@ -155,7 +190,9 @@ service, or stop and start it in the terminal.
 To install a specific version or use custom destinations, download the script
 first and pass options to it. Run `sh install.sh --help` for details.
 
-To remove only the daemon and service later:
+### Uninstall
+
+To remove only the daemon and service, run the uninstaller:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.16.1/uninstall.sh | sh
@@ -167,6 +204,8 @@ inspect it, then run `sh uninstall.sh`.
 The uninstaller stops and disables the user service if it is active, removes the
 daemon and unit file, and preserves the Cliamp plugin and configuration. Use
 `--bin-dir` and `--service-dir` if you installed to custom locations.
+
+---
 
 ## Start and verify
 
@@ -238,80 +277,7 @@ reference:
 Only the major and minor components are compared, so a patch difference stays
 silent. A plugin old enough to omit its version is not warned about at all.
 
-### Update an installed copy
-
-`cliamp-rpcd --update` installs the newest release — the daemon, its unit, and the
-Cliamp plugin — and restarts the service if it was running. It names the release
-it installs before it starts:
-
-```sh
-cliamp-rpcd --update           # the newest release
-cliamp-rpcd --update v1.16.1   # a version you name, including a reinstall
-```
-
-It installs forward only. Nothing keeps the binary being replaced, so a tag older
-than the running release is refused rather than installed, and there is no command
-that goes back: an older release is only reachable from GitHub, by hand.
-
-`--update` installs the plugin at the tag it names. The `v1.16.1` tag carries
-`discord-rpc.wasm`, so a reinstall of that tag also fetches the WebAssembly
-plugin on a Cliamp 3 build.
-
-Run it from your own shell, not from inside the service: the unit runs with
-`ProtectHome=read-only` and cannot write the binary it would be replacing, so an
-update started from there fails. That refusal is the hardening working.
-
-The command installs the release's own published installer, so what it downloads
-is verified against the workflow attestation and the published checksum exactly
-as a manual install is. If `cliamp` is not on `PATH` it installs the daemon half,
-prints the two plugin commands for you to run, and exits non-zero — the two
-halves would otherwise be left on different release lines.
-
-Separately from that comparison, the daemon asks GitHub once a day whether a newer
-release of this project exists, and logs a line the first time it sees one. That
-line compares all three components, so a patch release is reported there even
-though the mismatch warning stays quiet about it, and it names the way to act on
-it: `cliamp-rpcd --update`. A machine that is offline logs the failed check once
-and then stays quiet until it can reach GitHub again. `--check` reports the same
-answer as its last line, and never fails because of it.
-
-### Optional systemd user service
-
-The installer leaves the unit installed, disabled, and stopped. To run the
-daemon automatically in your desktop session instead of keeping it in a
-terminal, enable it — this starts it now and at every login:
-
-```sh
-systemctl --user enable --now cliamp-rpcd.service
-```
-
-Check it, and follow what it logs:
-
-```sh
-systemctl --user status cliamp-rpcd.service
-journalctl --user -u cliamp-rpcd.service -f
-```
-
-Restart it after changing the configuration or replacing the binary:
-
-```sh
-systemctl --user restart cliamp-rpcd.service
-```
-
-Stop it, either for now or so it no longer starts at your next login:
-
-```sh
-systemctl --user stop cliamp-rpcd.service
-systemctl --user disable --now cliamp-rpcd.service
-```
-
-The unit is started by your login session rather than at boot, and is ordered
-after `graphical-session.target` on purpose. Everything the daemon needs belongs
-to that session: Cliamp's IPC socket, the state document, and the Discord client
-it reports to. Started at boot it would come up before any of them and have
-nothing to mirror, so the unit does not ask for `loginctl enable-linger`.
-Turning that on by hand buys a daemon that sits there reconnecting to a Discord
-client nobody has started yet.
+---
 
 ## Configuration
 
@@ -509,45 +475,9 @@ would leave the plugin writing somewhere else. The daemon watches the document's
 directory, and treats a document whose heartbeat has stopped as a dead Cliamp
 after `--max-age` — 45 seconds by default, which tolerates two missed beats.
 
-## Troubleshooting
+---
 
-Start with the built-in diagnostic. It probes each transport for real and reports
-what it found:
-
-```sh
-~/.local/bin/cliamp-rpcd --check
-```
-
-```text
-cliamp-rpcd 1.16.1
-
-transport ok    ipc, from the default
-cliamp    ok    subscribed to plugin.discord-rpc.playback at /home/user/.config/cliamp/cliamp.sock
-plugin    ok    plugin v1.16.1 matches daemon v1.16.1
-discord   fail  Discord IPC unavailable: dial unix /run/user/1000/discord-ipc-0: connect: no such file or directory
-last.fm   ok    the API key was accepted
-config    ok    /home/user/.config/cliamp/config.toml
-```
-
-The line above is the Discord-absent case, which the first entry below covers.
-`--check` exits with status 1 when Cliamp or Discord is unreachable, so it can
-gate a start:
-
-```sh
-cliamp-rpcd --check && systemctl --user start cliamp-rpcd.service
-```
-
-Artwork, plugin-version, and `release` lines report `warn` without failing the
-command: the daemon runs without artwork, treats version skew as a warning rather
-than an error, and treats both a newer release and a GitHub it could not reach as
-things to know rather than things broken. It makes exactly one connection to each
-half, plus one request to GitHub for the `release` line, and never publishes an
-activity, so running it does not disturb your Discord presence.
-
-The `transport` line is the one to read first when nothing appears: it names the
-transport in use and where that value came from. A `warn` there means the daemon
-and the plugin are reading different settings, which from Discord's side looks
-exactly like a broken Cliamp.
+## Use it
 
 ### Ask the plugin what it is doing
 
@@ -612,6 +542,127 @@ cliamp plugins trust discord-rpc
 
 The keys belong to the WebAssembly plugin on a Cliamp 3 build; the Lua plugin on
 Cliamp 2.x has neither.
+
+---
+
+## Keep it running
+
+### Update an installed copy
+
+`cliamp-rpcd --update` installs the newest release — the daemon, its unit, and the
+Cliamp plugin — and restarts the service if it was running. It names the release
+it installs before it starts:
+
+```sh
+cliamp-rpcd --update           # the newest release
+cliamp-rpcd --update v1.16.1   # a version you name, including a reinstall
+```
+
+It installs forward only. Nothing keeps the binary being replaced, so a tag older
+than the running release is refused rather than installed, and there is no command
+that goes back: an older release is only reachable from GitHub, by hand.
+
+`--update` installs the plugin at the tag it names. The `v1.16.1` tag carries
+`discord-rpc.wasm`, so a reinstall of that tag also fetches the WebAssembly
+plugin on a Cliamp 3 build.
+
+Run it from your own shell, not from inside the service: the unit runs with
+`ProtectHome=read-only` and cannot write the binary it would be replacing, so an
+update started from there fails. That refusal is the hardening working.
+
+The command installs the release's own published installer, so what it downloads
+is verified against the workflow attestation and the published checksum exactly
+as a manual install is. If `cliamp` is not on `PATH` it installs the daemon half,
+prints the two plugin commands for you to run, and exits non-zero — the two
+halves would otherwise be left on different release lines.
+
+Separately from that comparison, the daemon asks GitHub once a day whether a newer
+release of this project exists, and logs a line the first time it sees one. That
+line compares all three components, so a patch release is reported there even
+though the mismatch warning stays quiet about it, and it names the way to act on
+it: `cliamp-rpcd --update`. A machine that is offline logs the failed check once
+and then stays quiet until it can reach GitHub again. `--check` reports the same
+answer as its last line, and never fails because of it.
+
+### Optional systemd user service
+
+The installer leaves the unit installed, disabled, and stopped. To run the
+daemon automatically in your desktop session instead of keeping it in a
+terminal, enable it — this starts it now and at every login:
+
+```sh
+systemctl --user enable --now cliamp-rpcd.service
+```
+
+Check it, and follow what it logs:
+
+```sh
+systemctl --user status cliamp-rpcd.service
+journalctl --user -u cliamp-rpcd.service -f
+```
+
+Restart it after changing the configuration or replacing the binary:
+
+```sh
+systemctl --user restart cliamp-rpcd.service
+```
+
+Stop it, either for now or so it no longer starts at your next login:
+
+```sh
+systemctl --user stop cliamp-rpcd.service
+systemctl --user disable --now cliamp-rpcd.service
+```
+
+The unit is started by your login session rather than at boot, and is ordered
+after `graphical-session.target` on purpose. Everything the daemon needs belongs
+to that session: Cliamp's IPC socket, the state document, and the Discord client
+it reports to. Started at boot it would come up before any of them and have
+nothing to mirror, so the unit does not ask for `loginctl enable-linger`.
+Turning that on by hand buys a daemon that sits there reconnecting to a Discord
+client nobody has started yet.
+
+---
+
+## Troubleshooting
+
+Start with the built-in diagnostic. It probes each transport for real and reports
+what it found:
+
+```sh
+~/.local/bin/cliamp-rpcd --check
+```
+
+```text
+cliamp-rpcd 1.16.1
+
+transport ok    ipc, from the default
+cliamp    ok    subscribed to plugin.discord-rpc.playback at /home/user/.config/cliamp/cliamp.sock
+plugin    ok    plugin v1.16.1 matches daemon v1.16.1
+discord   fail  Discord IPC unavailable: dial unix /run/user/1000/discord-ipc-0: connect: no such file or directory
+last.fm   ok    the API key was accepted
+config    ok    /home/user/.config/cliamp/config.toml
+```
+
+The line above is the Discord-absent case, which the first entry below covers.
+`--check` exits with status 1 when Cliamp or Discord is unreachable, so it can
+gate a start:
+
+```sh
+cliamp-rpcd --check && systemctl --user start cliamp-rpcd.service
+```
+
+Artwork, plugin-version, and `release` lines report `warn` without failing the
+command: the daemon runs without artwork, treats version skew as a warning rather
+than an error, and treats both a newer release and a GitHub it could not reach as
+things to know rather than things broken. It makes exactly one connection to each
+half, plus one request to GitHub for the `release` line, and never publishes an
+activity, so running it does not disturb your Discord presence.
+
+The `transport` line is the one to read first when nothing appears: it names the
+transport in use and where that value came from. A `warn` there means the daemon
+and the plugin are reading different settings, which from Discord's side looks
+exactly like a broken Cliamp.
 
 ### Discord activity does not appear
 
@@ -700,6 +751,8 @@ cliamp    fail  no state document at /home/user/.local/share/cliamp/rpc-state.js
 `state_path` sets one, so a difference between the two lines is a setting the
 two halves do not share: the plugin writes the default path unless the same key
 reaches it in `[plugins.discord-rpc]`.
+
+---
 
 ## How it works
 
