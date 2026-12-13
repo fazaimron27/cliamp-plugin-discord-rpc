@@ -52,7 +52,7 @@ it names the section, not the file that reads it.
 ```sh
 # only if a WebAssembly copy is already installed
 cliamp plugins remove discord-rpc
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.15.0
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.16.0
 ```
 
 Cliamp 3 does not list or remove the old Lua file, because its plugin directory
@@ -84,17 +84,17 @@ static artwork; cover art comes from the player, from provider thumbnails, from
 SoundCloud's own oEmbed document, and from MusicBrainz, and an optional Last.fm
 key adds exact pages and its own images.
 
-## Install v1.15.0 from release
+## Install v1.16.0 from release
 
 This path installs the plugin through Cliamp and downloads the published
-`v1.15.0` daemon. Go is not required. To build from source instead, see
+`v1.16.0` daemon. Go is not required. To build from source instead, see
 [Building from source](docs/building.md).
 
 ### Install the plugin
 
 ```sh
 # Cliamp 3 reads the WebAssembly file; Cliamp 2.x reads the Lua file
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.15.0
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.16.0
 ```
 
 The tag carries both files, so the same command installs the WebAssembly plugin
@@ -116,13 +116,13 @@ shown by Cliamp before approving it. Restart Cliamp after installation.
 ### Install the daemon
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.15.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.16.0/install.sh | sh
 ```
 
 This command downloads code and executes it. To review the installer first:
 
 ```sh
-curl -fsSL -o install.sh https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.15.0/install.sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.16.0/install.sh
 less install.sh
 sh install.sh
 rm install.sh
@@ -132,7 +132,7 @@ The installer:
 
 - Detects `amd64` or `arm64`.
 - Downloads the matching archive from the
-  [v1.15.0 release](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/tag/v1.15.0).
+  [v1.16.0 release](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/tag/v1.16.0).
 - Verifies the archive's GitHub Actions provenance attestation, bound to this repository's release workflow.
 - Verifies the archive against the published SHA-256 checksum.
 - Installs `cliamp-rpcd` to `~/.local/bin`.
@@ -152,7 +152,7 @@ first and pass options to it. Run `sh install.sh --help` for details.
 To remove only the daemon and service later:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.15.0/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.16.0/uninstall.sh | sh
 ```
 
 To review the uninstaller first, download it with `curl -fsSL -o uninstall.sh`,
@@ -176,7 +176,7 @@ A successful startup looks like this:
 
 ```text
 $ cliamp-rpcd
-2026/08/14 15:29:59 starting cliamp-rpcd 1.15.0 (Cliamp IPC: /home/user/.config/cliamp/cliamp.sock)
+2026/08/14 15:29:59 starting cliamp-rpcd 1.16.0 (Cliamp IPC: /home/user/.config/cliamp/cliamp.sock)
 2026/08/14 15:30:14 subscribed to Cliamp playback events
 2026/08/14 15:30:18 connected to Discord at /run/user/1000/discord-ipc-0
 ```
@@ -217,7 +217,7 @@ reference:
 
   ```sh
   cliamp plugins remove discord-rpc
-  cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.15.0
+  cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.16.0
   ```
 
 - **The daemon is behind.** This is the usual state when you build the daemon
@@ -226,7 +226,7 @@ reference:
   then restart it:
 
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.15.0/install.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.16.0/install.sh | sh
   ```
 
 Only the major and minor components are compared, so a patch difference stays
@@ -240,14 +240,14 @@ it installs before it starts:
 
 ```sh
 cliamp-rpcd --update           # the newest release
-cliamp-rpcd --update v1.15.0   # a version you name, including a reinstall
+cliamp-rpcd --update v1.16.0   # a version you name, including a reinstall
 ```
 
 It installs forward only. Nothing keeps the binary being replaced, so a tag older
 than the running release is refused rather than installed, and there is no command
 that goes back: an older release is only reachable from GitHub, by hand.
 
-`--update` installs the plugin at the tag it names. The `v1.15.0` tag carries
+`--update` installs the plugin at the tag it names. The `v1.16.0` tag carries
 `discord-rpc.wasm`, so a reinstall of that tag also fetches the WebAssembly
 plugin on Cliamp 3.
 
@@ -513,11 +513,11 @@ what it found:
 ```
 
 ```text
-cliamp-rpcd 1.15.0
+cliamp-rpcd 1.16.0
 
 transport ok    ipc, from the default
 cliamp    ok    subscribed to plugin.discord-rpc.playback at /home/user/.config/cliamp/cliamp.sock
-plugin    ok    plugin v1.15.0 matches daemon v1.15.0
+plugin    ok    plugin v1.16.0 matches daemon v1.16.0
 discord   fail  Discord IPC unavailable: dial unix /run/user/1000/discord-ipc-0: connect: no such file or directory
 last.fm   ok    the API key was accepted
 config    ok    /home/user/.config/cliamp/config.toml
@@ -557,7 +557,7 @@ cliamp plugins call discord-rpc check
 snapshot could be published, the last successful publish, and the last error:
 
 ```text
-plugin        1.15.0
+plugin        1.16.0
 transport     ipc
 status        playing
 publishable   yes
@@ -617,7 +617,7 @@ The keys belong to the WebAssembly plugin on Cliamp 3; the Lua plugin on Cliamp
 
 ### Cliamp rejects the subscription or plugin publishing fails
 
-Version 1.15.0 requires Cliamp's version 2 IPC envelope and retained plugin event
+Version 1.16.0 requires Cliamp's version 2 IPC envelope and retained plugin event
 pub/sub API, both of which are on the official
 [`main`](https://github.com/bjarneo/cliamp/tree/main) branch. The daemon logs the
 exact rejection, so start with:
