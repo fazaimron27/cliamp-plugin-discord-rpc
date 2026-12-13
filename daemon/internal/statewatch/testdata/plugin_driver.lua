@@ -16,6 +16,8 @@
 --                    not changed, which is what a dragged progress bar produces
 --     no-artist      a track change with the artist cleared, as a local file or
 --                    a stream reports it
+--     no-album       a track change with the album cleared, which a
+--                    provider can leave out even when it knows the track
 --     stopped-start  Cliamp starts with nothing playing, so the snapshot at
 --                    app.start is a cleared card rather than a track and the
 --                    track change that follows is the first thing worth naming
@@ -172,6 +174,10 @@ if scenario == "seek" then
 elseif scenario == "no-artist" then
   clock = 1015
   playing.artist = ""
+  fire("track.change", {})
+elseif scenario == "no-album" then
+  clock = 1015
+  playing.album = ""
   fire("track.change", {})
 end
 

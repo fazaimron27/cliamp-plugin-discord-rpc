@@ -264,6 +264,9 @@ func TestTrackName(t *testing.T) {
 		{"no artist", snapshot{Title: "Track"}, "Track"},
 		{"no title", snapshot{Artist: "Artist"}, "Artist"},
 		{"neither", snapshot{}, ""},
+		{"both halves and album", snapshot{Artist: "Artist", Title: "Track", Album: "Record"}, "Artist - Track (Record)"},
+		{"no artist with album", snapshot{Title: "Track", Album: "Record"}, "Track (Record)"},
+		{"album only", snapshot{Album: "Record"}, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

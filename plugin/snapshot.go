@@ -244,13 +244,21 @@ func wholeSeconds(value float64) int64 {
 }
 
 // trackName renders the track as the announcement names it. Either half can
-// be absent, so a separator is only added when both are there.
+// be absent, so a separator is only added when both are there. The album
+// follows in parentheses and only when there is a name to attach it to; it is
+// last so a narrow status line drops it before the title.
 func trackName(snap snapshot) string {
-	if snap.Artist == "" {
-		return snap.Title
+	name := ""
+	switch {
+	case snap.Artist != "" && snap.Title != "":
+		name = snap.Artist + " - " + snap.Title
+	case snap.Artist != "":
+		name = snap.Artist
+	default:
+		name = snap.Title
 	}
-	if snap.Title == "" {
-		return snap.Artist
+	if name != "" && snap.Album != "" {
+		name += " (" + snap.Album + ")"
 	}
-	return snap.Artist + " - " + snap.Title
+	return name
 }

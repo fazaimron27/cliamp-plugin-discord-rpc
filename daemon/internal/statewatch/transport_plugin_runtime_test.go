@@ -259,15 +259,15 @@ func TestPluginAnnouncesTheTrackItPublished(t *testing.T) {
 				t.Fatalf("announced %d times, want one per published track:\n%v", len(messages), messages)
 			}
 			want := []string{
-				"Broadcasting to Discord: Artist - Track",
-				"Broadcasting to Discord: Artist - Second Track",
+				"Broadcasting to Discord: Artist - Track (Album)",
+				"Broadcasting to Discord: Artist - Second Track (Album)",
 			}
 			for i, message := range messages {
 				if message.Text != want[i] {
 					t.Errorf("announcement %d = %q, want %q", i, message.Text, want[i])
 				}
-				if message.Duration != 10 {
-					t.Errorf("announcement %d lasts %ds, want the 10s the Last.fm plugin uses", i, message.Duration)
+				if message.Duration != 20 {
+					t.Errorf("announcement %d lasts %ds, want the 20s the plugin documents", i, message.Duration)
 				}
 			}
 		})
@@ -276,18 +276,31 @@ func TestPluginAnnouncesTheTrackItPublished(t *testing.T) {
 
 // A local file and a stream both report no artist, and a name built by
 // concatenation would read "Artist - " with the first half missing — a track
-// named by its separator. The title alone is what there is to say.
+// named by its separator. The title and its album are what there is to say.
 //
 // The scenario adds its track change to the fixture rather than replacing the
 // fixture's own, so three tracks are published here and the artistless one is
 // the last.
-func TestPluginAnnouncesAnArtistlessTrackByTitleAlone(t *testing.T) {
+func TestPluginAnnouncesAnArtistlessTrackWithoutASeparator(t *testing.T) {
 	messages := recordsOfKind(runPluginScenario(t, "nil", "no-artist"), "message")
 	if len(messages) != 3 {
 		t.Fatalf("announced %d times, want one per published track:\n%v", len(messages), messages)
 	}
-	if want := "Broadcasting to Discord: Second Track"; messages[2].Text != want {
+	if want := "Broadcasting to Discord: Second Track (Album)"; messages[2].Text != want {
 		t.Errorf("the artistless announcement = %q, want %q", messages[2].Text, want)
+	}
+}
+
+// A provider can leave the album out even when it knows the track, and the line
+// then stops after the title: no empty pair of parentheses. The album is the
+// only part this change adds, so this is the branch that proves it is optional.
+func TestPluginAnnouncesWithoutAnAlbum(t *testing.T) {
+	messages := recordsOfKind(runPluginScenario(t, "nil", "no-album"), "message")
+	if len(messages) != 3 {
+		t.Fatalf("announced %d times, want one per published track:\n%v", len(messages), messages)
+	}
+	if want := "Broadcasting to Discord: Artist - Second Track"; messages[2].Text != want {
+		t.Errorf("the albumless announcement = %q, want %q", messages[2].Text, want)
 	}
 }
 
@@ -303,7 +316,7 @@ func TestPluginAnnouncesOnceWhileScrubbing(t *testing.T) {
 	if len(messages) != 2 {
 		t.Fatalf("two seeks inside one track produced %d announcements, want only the track's own:\n%v", len(messages), messages)
 	}
-	if want := "Broadcasting to Discord: Artist - Second Track"; messages[1].Text != want {
+	if want := "Broadcasting to Discord: Artist - Second Track (Album)"; messages[1].Text != want {
 		t.Errorf("the announcement after the seeks = %q, want %q", messages[1].Text, want)
 	}
 }
@@ -322,7 +335,7 @@ func TestPluginAnnouncesNothingForAStoppedCard(t *testing.T) {
 	if len(messages) != 1 {
 		t.Fatalf("announced %d times, want only the track that followed the cleared card:\n%v", len(messages), messages)
 	}
-	if want := "Broadcasting to Discord: Artist - Second Track"; messages[0].Text != want {
+	if want := "Broadcasting to Discord: Artist - Second Track (Album)"; messages[0].Text != want {
 		t.Errorf("the announcement = %q, want %q", messages[0].Text, want)
 	}
 }

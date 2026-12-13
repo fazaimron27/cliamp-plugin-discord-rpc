@@ -347,7 +347,7 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	view := diagnosticsView{
 		transport: "ipc",
-		snap:      snapshot{Status: "playing", Artist: "Artist", Title: "Song"},
+		snap:      snapshot{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
 		haveSnap:  true,
 		record:    diagnosticRecord{LastPublishMS: publishMS},
 	}
@@ -359,7 +359,7 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 	want := map[string]string{
 		"presence":     "hidden",
 		"status":       "playing",
-		"track":        "Artist - Song",
+		"track":        "Artist - Song (Record)",
 		"transport":    "ipc",
 		"publishable":  "yes",
 		"last publish": time.UnixMilli(publishMS).UTC().Format(time.RFC3339),
