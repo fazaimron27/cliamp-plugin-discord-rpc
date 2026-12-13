@@ -17,10 +17,14 @@ import (
 
 const (
 	activityTypeListening = 2
-	statusDisplayState    = 1
-	maxFieldBytes         = 128
-	maxDetailsRunes       = 48
-	maxStateRunes         = 40
+	// statusDisplayState is the State status display type. The state field
+	// carries the artist, so the member-list line reads "Listening to
+	// Skillet", which is what the official Spotify activity does. Name (0)
+	// would show the application instead, and Details (2) the track title.
+	statusDisplayState = 1
+	maxFieldBytes      = 128
+	maxDetailsRunes    = 48
+	maxStateRunes      = 40
 
 	// minFieldRunes is Discord's floor for the text on an activity. Details,
 	// state and the large-image hover text are each refused below two
@@ -254,6 +258,24 @@ type Button struct {
 	URL   string `json:"url"`
 }
 
+// albumTooltip is the text the card's third row carries: the album, or the
+// live stream title when no album is known.
+//
+// Discord renders large_text as a third row, so an album that only repeats the
+// title is left out rather than printed twice. Both sides are trimmed and the
+// comparison ignores case, because a tag reading "Lift Me Up" under a title of
+// "Lift Me Up" is the same words to the reader.
+func albumTooltip(album, title, streamTitle string) string {
+	album = strings.TrimSpace(album)
+	if album == "" {
+		return streamTitle
+	}
+	if strings.EqualFold(album, strings.TrimSpace(title)) {
+		return ""
+	}
+	return album
+}
+
 // Build creates a Listening activity. StartedAt is derived from the plugin
 // event timestamp and playback position, so ordinary snapshots preserve the
 // progress timeline while seeks and resumes establish a new anchor.
@@ -261,9 +283,10 @@ type Button struct {
 // A stream's live metadata can supply either visible line. It becomes details
 // when the track names no title, and it becomes the artist line when the track
 // names no artist; it is never repeated, so a station that sends one string for
-// both fills one line rather than two. A live stream gets no timeline, because
-// there is no end to count down to even when the engine reports a buffered
-// window as a duration.
+// both fills one line rather than two. When neither the track nor the stream
+// names an artist, the state line is left out rather than filled with a
+// placeholder. A live stream gets no timeline, because there is no end to
+// count down to even when the engine reports a buffered window as a duration.
 func Build(s playback.State, options Options, artworkURL string, links Links, now time.Time) *Activity {
 	details := strings.TrimSpace(s.Title)
 	streamTitle := ""
@@ -275,13 +298,8 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 	}
 
 	artist := strings.TrimSpace(s.Artist)
-	if artist == "" {
-		switch {
-		case streamTitle != "" && streamTitle != details:
-			artist = streamTitle
-		case streamTitle == "":
-			artist = "Unknown artist"
-		}
+	if artist == "" && streamTitle != "" && streamTitle != details {
+		artist = streamTitle
 	}
 
 	track := trackPage(links)
@@ -295,10 +313,7 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 		Buttons:           buttons(s, links),
 	}
 
-	tooltip := s.Album
-	if strings.TrimSpace(tooltip) == "" {
-		tooltip = streamTitle
-	}
+	tooltip := albumTooltip(s.Album, s.Title, streamTitle)
 	if artworkURL != "" {
 		activity.Assets = &Assets{LargeImage: artworkURL, LargeText: truncateBytes(tooltip, maxFieldBytes), LargeURL: track}
 	} else if options.LargeImage != "" || tooltip != "" {

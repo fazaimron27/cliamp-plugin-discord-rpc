@@ -71,20 +71,44 @@ func TestPresenceOmitsTrackButtonWhenNotLinkable(t *testing.T) {
 }
 
 // With no artwork and no artist, the activity falls back to the configured
-// asset and to "Unknown artist", while an album still supplies the large image
-// text.
+// asset, omits the artist line rather than naming a placeholder, and still
+// takes the album for the large image text.
 func TestPresenceUsesFallbacks(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Track", Album: "Album", Duration: 10, StartedAt: 1000}
 	activity := presence.Build(state, presence.Options{LargeImage: "cliamp", LargeText: "Cliamp"}, "", presence.Links{}, time.Unix(1000, 0))
-	if activity.State != "Unknown artist" || activity.Assets.LargeImage != "cliamp" || activity.Assets.LargeText != "Album" {
-		t.Fatalf("activity = %+v", activity)
+	if activity.State != "" || activity.StateURL != "" {
+		t.Fatalf("artist line = %q at %q; want both omitted", activity.State, activity.StateURL)
+	}
+	if activity.Assets.LargeImage != "cliamp" || activity.Assets.LargeText != "Album" {
+		t.Fatalf("assets = %+v", activity.Assets)
+	}
+}
+
+// Discord renders large_text as a third row, so an album that only repeats the
+// title would put the same words on the card twice. It is dropped, while an
+// album that differs is still sent.
+func TestPresenceOmitsAnAlbumThatRepeatsTheTitle(t *testing.T) {
+	for _, album := range []string{"Track", "track", "  Track  "} {
+		t.Run(album, func(t *testing.T) {
+			state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Album: album}
+			activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+			if activity.Assets != nil && activity.Assets.LargeText != "" {
+				t.Fatalf("album %q produced large_text %q; want it omitted", album, activity.Assets.LargeText)
+			}
+		})
+	}
+
+	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Album: "Unleashed"}
+	activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+	if activity.Assets == nil || activity.Assets.LargeText != "Unleashed" {
+		t.Fatalf("assets = %+v; want the differing album kept", activity.Assets)
 	}
 }
 
 // A stream can carry nothing but its live metadata. That metadata is then the
-// card's one line rather than an "Unknown artist" subtitle, and the empty
-// artist must not be repeated underneath it. A live stream also has no end to
-// count down to, so it gets no timeline even when the engine knows a duration.
+// card's one line rather than a placeholder subtitle, and the empty artist must
+// not be repeated underneath it. A live stream also has no end to count down
+// to, so it gets no timeline even when the engine knows a duration.
 func TestPresenceRendersALiveStreamFromItsMetadata(t *testing.T) {
 	state := playback.State{
 		Status: "playing", Stream: true, Live: true,
@@ -96,7 +120,7 @@ func TestPresenceRendersALiveStreamFromItsMetadata(t *testing.T) {
 		t.Errorf("details = %q; want the stream title", activity.Details)
 	}
 	if activity.State != "" {
-		t.Errorf("state = %q; want it omitted rather than repeated or named unknown", activity.State)
+		t.Errorf("state = %q; want it omitted rather than repeated", activity.State)
 	}
 	if activity.Assets == nil || activity.Assets.LargeText != "Artist - Song" {
 		t.Errorf("assets = %+v; want the stream title as the hover text", activity.Assets)
@@ -273,15 +297,16 @@ func TestPresenceOmitsTitleAndArtistBelowDiscordsMinimum(t *testing.T) {
 }
 
 // Two characters is the floor, not a threshold to clear by a margin, so a value
-// of exactly two is published unchanged.
+// of exactly two is published unchanged. The album differs from the title so
+// that the dedupe leaves it in place.
 func TestPresenceKeepsFieldsAtDiscordsMinimum(t *testing.T) {
-	state := playback.State{Status: "playing", Title: "EP", Artist: "EP", Album: "EP"}
+	state := playback.State{Status: "playing", Title: "EP", Artist: "EP", Album: "LP"}
 	activity := presence.Build(state, presence.Options{LargeImage: "cliamp", LargeText: "Cliamp"}, "", presence.Links{}, time.Now())
 
 	if activity.Details != "EP" || activity.State != "EP" {
 		t.Fatalf("details/state = %q/%q; want both kept at two characters", activity.Details, activity.State)
 	}
-	if activity.Assets == nil || activity.Assets.LargeText != "EP" {
+	if activity.Assets == nil || activity.Assets.LargeText != "LP" {
 		t.Fatalf("assets = %+v; want large_text kept at two characters", activity.Assets)
 	}
 }
