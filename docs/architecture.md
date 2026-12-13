@@ -355,7 +355,9 @@ no path match; the `state.get` answer is used only when the path it describes is
 the track being reported, because the player answers from live state and an
 answer can describe a track it has already left. Both are accepted only when the
 URL's host is on the allowlist: `i.scdn.co` for Spotify,
-`thumbnailer.mixcloud.com` for Mixcloud, and the four `i1`-`i4.sndcdn.com`
+`thumbnailer.mixcloud.com` for Mixcloud, `resources.tidal.com` for Tidal,
+`avatars.yandex.net` for Yandex Music, `static.qobuz.com` for Qobuz, the
+`p1`-`p4.music.126.net` shards for NetEase, and the four `i1`-`i4.sndcdn.com`
 artwork shards. It is an allowlist rather than a blocklist because a blocklist
 fails open the moment a provider is added. The consequence is deliberate:
 podcast artwork, whose host is whatever the publisher's feed points at, and
@@ -369,13 +371,13 @@ thumbnail on one of those shards; an answer naming any other host is a miss,
 and a shard SoundCloud adds later is a row to verify rather than a suffix that
 fails open.
 
-The list is short because the snapshot rarely carries a remote cover. Of
-Cliamp's providers, only Spotify and Mixcloud publish one; SoundCloud is the
-exception in the other direction, because the daemon asks its own public
-document. The rest either omit the cover or expose it solely through a method
-Cliamp calls for its own UI, and embedded art is a `file://` cache path Discord
-cannot render. Widening the allowlist for a snapshot cover is therefore a
-provider change first; guessing a CDN host from a provider's public page would
+The list is short because most providers still do not carry a remote cover.
+Spotify, Mixcloud, Tidal, Yandex Music, Qobuz, and NetEase publish one;
+SoundCloud is the exception in the other direction, because the daemon asks its
+own public document. The rest either omit the cover or expose it solely through
+a method Cliamp calls for its own UI, and embedded art is a `file://` cache path
+Discord cannot render. Widening the allowlist for a snapshot cover is therefore
+a provider change first; guessing a CDN host from a provider's public page would
 put an unverified destination on the card, and MusicBrainz's album-level cover
 remains the tier for those tracks until a provider emits a real URL. A provider
 with its own public document, as SoundCloud has, is the other verified route.

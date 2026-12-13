@@ -27,21 +27,23 @@ import (
 // Last.fm. Anything added here is a host whose URLs are public by construction.
 //
 // The list was checked against the twelve official provider repositories on
-// 2026-12-13. Only two of them hand a remote cover to the snapshot: Spotify's
-// images arrive on i.scdn.co, and Mixcloud's on thumbnailer.mixcloud.com. Every
-// other provider either publishes no cover at all (Tidal, Yandex, Qobuz,
-// SoundCloud, NetEase, Lyrion, Telegram, Audiobookshelf, Plex, Jellyfin, Emby)
-// or exposes it only through a provider method Cliamp calls for its own UI
-// (iBroadcast's ArtworkFor). That method does reach the plugin snapshot through
-// artworkURL, but its host is artwork.ibroadcast.com or the artwork_server the
-// owner configured, so it is refused rather than pinned to a host this daemon
-// does not choose. state.get returns the playlist row's raw album_art_url,
-// which is empty for iBroadcast. Embedded art is a file:// cache path, which
-// Discord cannot render. So there is no third provider-published host to add
-// from this side: widening that list waits for a provider to publish a public
-// URL in album_art_url first.
-// resources.tidal.com, avatars.yandex.net and static.qobuz.com are the expected
-// hosts when that happens, and each must be confirmed against a real response
+// 2026-12-13. Six of them hand a remote cover to the snapshot: Spotify's images
+// arrive on i.scdn.co, Mixcloud's on thumbnailer.mixcloud.com, and the Tidal,
+// Yandex Music, Qobuz and NetEase providers publish their album cover on
+// resources.tidal.com, avatars.yandex.net, static.qobuz.com and the
+// p1-p4.music.126.net shards. Each host was confirmed to serve a real cover
+// before it earned a row.
+//
+// The remaining providers either publish no cover at all (Bandcamp, Lyrion,
+// Telegram, Audiobookshelf, Plex, Jellyfin, Emby) or expose it only through a
+// provider method Cliamp calls for its own UI (iBroadcast's ArtworkFor). That
+// method does reach the plugin snapshot through artworkURL, but its host is
+// artwork.ibroadcast.com or the artwork_server the owner configured, so it is
+// refused rather than pinned to a host this daemon does not choose. state.get
+// returns the playlist row's raw album_art_url, which is empty for iBroadcast.
+// Embedded art is a file:// cache path, which Discord cannot render. So the
+// list still grows only when a provider publishes a public URL in
+// album_art_url, and each new host must be confirmed against a real response
 // before it earns a row here.
 //
 // The four i[1-4].sndcdn.com hosts are the exception, and they do not come from
@@ -56,6 +58,13 @@ import (
 var artHosts = map[string]bool{
 	"i.scdn.co":                true,
 	"thumbnailer.mixcloud.com": true,
+	"resources.tidal.com":      true,
+	"avatars.yandex.net":       true,
+	"static.qobuz.com":         true,
+	"p1.music.126.net":         true,
+	"p2.music.126.net":         true,
+	"p3.music.126.net":         true,
+	"p4.music.126.net":         true,
 	"i1.sndcdn.com":            true,
 	"i2.sndcdn.com":            true,
 	"i3.sndcdn.com":            true,
