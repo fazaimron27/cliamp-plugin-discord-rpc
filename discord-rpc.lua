@@ -113,9 +113,11 @@ local function snapshot(event, forced_status)
   }
 end
 
--- How long an announcement stays on screen, matching the Last.fm plugin's own
--- message duration so a track change and a scrobble linger for the same time.
-local MESSAGE_SECS = 10
+-- How long an announcement stays on screen. Cliamp 3 clamps a plugin message
+-- at 60 seconds, so 20 is honored, and it is long enough to read after
+-- switching windows. The WebAssembly plugin's announcementSecs holds the same
+-- number.
+local MESSAGE_SECS = 20
 
 -- The last line announced, so an immediate repeat can be skipped.
 local lastAnnounced = nil
@@ -125,13 +127,19 @@ local lastAnnounced = nil
 -- said. Concatenating regardless would read "- Track", a separator with nothing
 -- before it.
 local function trackName(payload)
+  local name
   if payload.artist == "" then
-    return payload.title
+    name = payload.title
+  elseif payload.title == "" then
+    name = payload.artist
+  else
+    name = payload.artist .. " - " .. payload.title
   end
-  if payload.title == "" then
-    return payload.artist
+  -- The album is last so a narrow status line drops it before the title.
+  if name ~= "" and payload.album ~= "" then
+    name = name .. " (" .. payload.album .. ")"
   end
-  return payload.artist .. " - " .. payload.title
+  return name
 end
 
 -- Says in Cliamp which track was just handed to the daemon, so the card can be

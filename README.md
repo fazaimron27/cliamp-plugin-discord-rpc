@@ -184,6 +184,13 @@ $ cliamp-rpcd
 The first line reports the daemon's release. The subscription line confirms the
 plugin-to-daemon event stream, and the Discord line confirms the local Rich
 Presence connection. A playing track should then appear on your Discord profile.
+
+While a track plays, Cliamp's status line names what the plugin sent to the
+daemon, `Broadcasting to Discord: Artist - Track (Album)`, for 20 seconds or
+until another status message replaces it. The album appears only when the track
+has one. The line is the plugin's feedback, not a second copy of the card
+Discord shows.
+
 Keep this terminal open while using the daemon and press `Ctrl+C` to stop it.
 Pausing or stopping playback clears the activity, and the daemon reconnects on
 its own if Cliamp or Discord is restarted.
