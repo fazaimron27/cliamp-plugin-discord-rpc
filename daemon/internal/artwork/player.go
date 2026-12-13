@@ -34,14 +34,28 @@ import (
 // or exposes it only through a provider method Cliamp calls for its own UI
 // (iBroadcast's ArtworkFor), which never reaches the snapshot or state.get.
 // Embedded art is a file:// cache path, which Discord cannot render. So there
-// is no third host to add from this side: widening this list waits for a
-// provider to publish a public URL in album_art_url first. resources.tidal.com,
-// avatars.yandex.net and static.qobuz.com are the expected hosts when that
-// happens, and each must be confirmed against a real response before it earns
-// a row here.
+// is no third provider-published host to add from this side: widening that
+// list waits for a provider to publish a public URL in album_art_url first.
+// resources.tidal.com, avatars.yandex.net and static.qobuz.com are the expected
+// hosts when that happens, and each must be confirmed against a real response
+// before it earns a row here.
+//
+// The four i[1-4].sndcdn.com hosts are the exception, and they do not come from
+// the snapshot. Cliamp publishes no SoundCloud cover, so SoundCloud.Artwork
+// asks the track page's public oEmbed document for one. The answer names the
+// shard, which is why all four are rows rather than one; the set is still
+// exact, so sndcdn.com.evil.example is refused, and a shard SoundCloud adds
+// later is a row to verify rather than a suffix that fails open. The URL
+// arrives in the provider's own HTTPS answer for the track being played, not
+// from arbitrary metadata, which is what separates it from the refused feed
+// hosts above.
 var artHosts = map[string]bool{
 	"i.scdn.co":                true,
 	"thumbnailer.mixcloud.com": true,
+	"i1.sndcdn.com":            true,
+	"i2.sndcdn.com":            true,
+	"i3.sndcdn.com":            true,
+	"i4.sndcdn.com":            true,
 }
 
 // Player resolves the artwork Cliamp holds for a track, over the owner-only

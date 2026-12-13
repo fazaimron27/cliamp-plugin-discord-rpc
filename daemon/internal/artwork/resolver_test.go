@@ -10,6 +10,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -616,5 +617,136 @@ func TestResolverDoesNotDisplaceAProviderPageWithMusicBrainz(t *testing.T) {
 	}
 	if *requests != 2 {
 		t.Errorf("requests = %d; want the cover lookup", *requests)
+	}
+}
+
+// soundCloudAnswering serves one oEmbed answer at the status and body a test
+// chooses, and counts every request it saw.
+func soundCloudAnswering(t *testing.T, status int, body string) (resolver *artwork.SoundCloud, requests *int) {
+	t.Helper()
+	count := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count++
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return artwork.NewSoundCloud(
+		artwork.WithSoundCloudEndpoint(server.URL),
+		artwork.WithSoundCloudClient(server.Client()),
+	), &count
+}
+
+// A SoundCloud track's own cover is the provider's art, so it outranks both
+// catalog images and leaves MusicBrainz with nothing to do. This is the whole
+// point of the source: the card no longer depends on the residue lookup.
+func TestResolverPrefersSoundCloudArtworkOverTheCatalogs(t *testing.T) {
+	const cover = "https://i1.sndcdn.com/artworks-abc-t500x500.jpg"
+	soundCloud, soundCloudRequests := soundCloudAnswering(t, http.StatusOK,
+		`{"thumbnail_url":"`+cover+`"}`)
+	musicBrainz, _, musicBrainzRequests := musicBrainzResidue(t)
+	resolver := artwork.Resolver{
+		LastFM:      lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","album":{"image":[{"#text":"https://img/lastfm.jpg"}]}}}`),
+		SoundCloud:  soundCloud,
+		MusicBrainz: musicBrainz,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if info.Image != cover {
+		t.Errorf("Image = %q; want the SoundCloud cover", info.Image)
+	}
+	if *musicBrainzRequests != 0 {
+		t.Errorf("MusicBrainz requests = %d; want 0 once the provider answered", *musicBrainzRequests)
+	}
+	if *soundCloudRequests != 1 {
+		t.Errorf("SoundCloud requests = %d; want 1", *soundCloudRequests)
+	}
+}
+
+// A SoundCloud track its own document cannot cover is exactly the residue
+// MusicBrainz still exists for: the provider was asked first and answered
+// with no image, so the catalog fallback runs.
+func TestResolverFallsBackToMusicBrainzWithoutSoundCloudArtwork(t *testing.T) {
+	soundCloud, soundCloudRequests := soundCloudAnswering(t, http.StatusNotFound, "")
+	musicBrainz, baseURL, musicBrainzRequests := musicBrainzResidue(t)
+	resolver := artwork.Resolver{
+		LastFM:      artwork.NewLastFM(""),
+		SoundCloud:  soundCloud,
+		MusicBrainz: musicBrainz,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	want := baseURL + "/release-group/00000000-0000-0000-0000-000000000006/front-500"
+	if info.Image != want {
+		t.Errorf("Image = %q; want the MusicBrainz fallback %q", info.Image, want)
+	}
+	if *soundCloudRequests != 1 {
+		t.Errorf("SoundCloud requests = %d; want the provider asked first", *soundCloudRequests)
+	}
+	if *musicBrainzRequests != 2 {
+		t.Errorf("MusicBrainz requests = %d; want the fallback lookup", *musicBrainzRequests)
+	}
+}
+
+// A refused SoundCloud request is a failure beside the answer, not the end of
+// the card: the pages and the catalog fallback still publish.
+func TestResolverReportsASoundCloudFailureAndKeepsTheAnswer(t *testing.T) {
+	soundCloud, _ := soundCloudAnswering(t, http.StatusServiceUnavailable, "")
+	musicBrainz, baseURL, requests := musicBrainzResidue(t)
+	resolver := artwork.Resolver{
+		LastFM:      lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`),
+		SoundCloud:  soundCloud,
+		MusicBrainz: musicBrainz,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+	})
+	if err == nil || !strings.Contains(err.Error(), "SoundCloud returned HTTP 503") {
+		t.Fatalf("Resolve() error = %v; want the provider named", err)
+	}
+	if info.TrackURL != "https://www.last.fm/music/A/_/T" || info.ArtistURL != "https://www.last.fm/music/A" {
+		t.Errorf("links = %+v; want the Last.fm pages kept", info)
+	}
+	if info.Image != baseURL+"/release-group/00000000-0000-0000-0000-000000000006/front-500" {
+		t.Errorf("Image = %q; want the catalog fallback", info.Image)
+	}
+	if *requests != 2 {
+		t.Errorf("MusicBrainz requests = %d; want the fallback lookup", *requests)
+	}
+}
+
+// A cover the player already supplied is free and exact, so the SoundCloud
+// document is not asked about at all.
+func TestResolverDoesNotAskSoundCloudWhenThePlayerSuppliedTheCover(t *testing.T) {
+	const cover = "https://i1.sndcdn.com/artworks-player-t500x500.jpg"
+	soundCloud, requests := soundCloudAnswering(t, http.StatusOK,
+		`{"thumbnail_url":"https://i1.sndcdn.com/artworks-document-t500x500.jpg"}`)
+	resolver := artwork.Resolver{
+		Player:     playerAnswering(snapshotOf("https://soundcloud.com/artist/song", cover)),
+		LastFM:     artwork.NewLastFM(""),
+		SoundCloud: soundCloud,
+	}
+	info, err := finalAnswer(context.Background(), resolver, artwork.Request{
+		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if info.Image != cover {
+		t.Errorf("Image = %q; want the player's cover", info.Image)
+	}
+	if *requests != 0 {
+		t.Errorf("SoundCloud requests = %d; want 0 when the player already answered", *requests)
 	}
 }

@@ -898,6 +898,17 @@ func TestNewResolverDerivesTheThumbnailForAVideoPath(t *testing.T) {
 	}
 }
 
+// TestNewResolverSuppliesTheSoundCloudSource pins the other half of the same
+// wiring. The artwork tests inject a SoundCloud source into the resolver they
+// build, so a daemon whose resolver never receives one would still pass there;
+// this fails when production forgets the source entirely, which is the state
+// that silently sends every SoundCloud card back to MusicBrainz.
+func TestNewResolverSuppliesTheSoundCloudSource(t *testing.T) {
+	if resolver := newResolver(config.Config{}); resolver.SoundCloud == nil {
+		t.Error("the daemon's resolver has no SoundCloud source")
+	}
+}
+
 // TestNewResolverAsksThePlayerOverTheConfiguredSocket is the player tier's
 // wiring, driven the way production drives it: the resolver the daemon builds,
 // pointed at a socket that answers state.get, must publish the artwork that

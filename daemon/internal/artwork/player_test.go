@@ -40,6 +40,8 @@ func TestPlayerAcceptsAnAllowlistedHost(t *testing.T) {
 	urls := []string{
 		"https://i.scdn.co/image/ab67616d0000b273",
 		"https://thumbnailer.mixcloud.com/unsafe/600x600/extaudio/1/a/6/1/x.jpg",
+		"https://i1.sndcdn.com/artworks-abc-t500x500.jpg",
+		"https://i4.sndcdn.com/artworks-abc-t500x500.jpg",
 		"https://I.SCDN.CO/image/ab67616d0000b273",
 	}
 	for _, url := range urls {
@@ -148,7 +150,10 @@ func TestPlayerRefusesEveryUnpublishableURL(t *testing.T) {
 // allowlist, but none of the official providers publishes a remote cover in the
 // snapshot yet, and iBroadcast's ArtworkFor is only called for Cliamp's own UI.
 // Adding a host before a provider emits one would be a guess; these stay
-// refused until a real response proves the host.
+// refused until a real response proves the host. SoundCloud is not in this
+// list: its cover comes from its own public oEmbed document, so its shards are
+// a verified answer rather than a guess. TestUsableMatchesTheArtworkAllowlist
+// is the guard for those rows.
 func TestPlayerRefusesProposedHostsUntilAProviderPublishesThem(t *testing.T) {
 	urls := []string{
 		"https://resources.tidal.com/images/1b2c3d4e/640x640.jpg",
@@ -222,11 +227,20 @@ func TestUsableMatchesTheArtworkAllowlist(t *testing.T) {
 	}{
 		{"https://i.scdn.co/image/x", true},
 		{"https://thumbnailer.mixcloud.com/x", true},
-		{"https://I.SCDN.CO/image/x", true},
+		{"https://i1.sndcdn.com/artworks-abc-t500x500.jpg", true},
+		{"https://i2.sndcdn.com/artworks-abc-t500x500.jpg", true},
+		{"https://i3.sndcdn.com/artworks-abc-t500x500.jpg", true},
+		{"https://i4.sndcdn.com/artworks-abc-t500x500.jpg", true},
+		{"https://I1.SNDCDN.COM/artworks-abc-t500x500.jpg", true},
 		{"http://i.scdn.co/image/x", false},
 		{"https://i.scdn.co.evil.example/image/x", false},
 		{"https://m.i.scdn.co/image/x", false},
 		{"https://user:pass@i.scdn.co/image/x", false},
+		{"https://sndcdn.com/artworks-abc-t500x500.jpg", false},
+		{"https://sndcdn.com.evil.example/artworks-abc-t500x500.jpg", false},
+		{"https://i5.sndcdn.com/artworks-abc-t500x500.jpg", false},
+		{"https://i1.sndcdn.com.evil.example/artworks-abc-t500x500.jpg", false},
+		{"https://a-v2.sndcdn.com/stream", false},
 		{"", false},
 	}
 	for _, testCase := range cases {
