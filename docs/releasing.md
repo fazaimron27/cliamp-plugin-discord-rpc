@@ -45,6 +45,54 @@ against them and the daemon does not read them. A presentation change still
 takes the bump its cause takes: fixing what the card says is a patch, and
 adding a piece of information to it is a minor.
 
+## When to cut a release
+
+Merging publishes a change to the repository; tagging publishes an artifact.
+Most changes need only the first. A release is warranted when a user has to
+download something new to get the change, or when the artifact a user already
+has is wrong in a way that changes what they do.
+
+`README.md` is bundled into every release archive, so documentation is not
+purely a website concern here. That is the one reason a documentation change
+can earn a patch: a stale install, uninstall, or compatibility instruction in
+a shipped archive can make a user run the wrong command or install the wrong
+plugin half. A typo, a reordered section, or an internal document cannot.
+
+| Change | Release? |
+| --- | --- |
+| Typo, prose, navigation, or internal documentation | no |
+| Comments, tests, CI, or a refactor with no behavior change | no |
+| A documentation change to an install, uninstall, or compatibility step | patch, when the shipped text is wrong |
+| A user-visible fix | patch |
+| New capability, additive field, or new artwork host | minor |
+| A pairing-contract break or a shipped removal | major |
+
+A change that does not warrant a release is not lost. It stays on `main`, and
+the next release carries it; generated notes list the merged PRs either way.
+Batch those changes instead of tagging for each one.
+
+A release costs more than a tag. The version is compiled into the daemon,
+embedded in the WebAssembly manifest, and pinned in the installer, so every
+release produces new artifacts, checksums, and attestations. It also gives
+every running daemon a new release to report in its daily check and in
+`--check`. That is a fair price for a fix or a feature, and a poor one for a
+section that moved.
+
+The history shows both sides. The 1.9.x line cut patch releases for
+documentation and CI work, which this section would now batch. 1.16.1
+corrected the archive README's Cliamp 3 framing, which it would still
+release. The rule is narrower than the older practice, not a description of
+it.
+
+When in doubt, ask two questions:
+
+1. Would a user who already installed the current release be worse off
+   because of this change? If not, no release.
+2. If they would, can the fix wait for the next feature or fix? If so, batch
+   it.
+
+Once a release is warranted, the next section picks the number.
+
 ## Which number moves
 
 | Change | Bump |
@@ -55,9 +103,9 @@ adding a piece of information to it is a minor.
 | A shipped flag, key, or plugin ID is removed with no alias | major |
 | Dropping support for a Cliamp line | major |
 
-A release takes the highest bump any of its changes requires. A feature and
-its fix in the same release is a minor; a release of only fixes and internal
-work is a patch.
+Once a release is warranted, its bump is the highest any of its changes
+requires. A feature and its fix in the same release is a minor; a release of
+only fixes and internal work is a patch.
 
 ## Why a patch must be mix-safe
 
@@ -204,8 +252,13 @@ The generic rules come from these, in this order:
   project's public API.
 - [Conventional Commits 1.0.0](https://www.conventionalcommits.org/): the
   type-to-bump mapping and the `BREAKING CHANGE` footer.
-- [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/): the shape
-  of hand-written notes, for the day these are not generated.
+- [semantic-release's default
+  rules](https://github.com/semantic-release/commit-analyzer): the practice
+  that a merge is not a release, and that `docs`, `chore`, `ci`, `test`, and
+  `refactor` cut no version.
+- [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/): the
+  `Unreleased` section, which batches merged changes until a release is
+  warranted, and the shape of hand-written notes.
 - [GitHub's generated release
   notes](https://docs.github.com/en/repositories/releasing-projects-on-github):
   what `--generate-notes` does with merged PR titles, which is why the title
