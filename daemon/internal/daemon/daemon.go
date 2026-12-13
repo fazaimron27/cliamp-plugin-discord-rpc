@@ -74,6 +74,7 @@ func newResolver(cfg config.Config) artwork.Resolver {
 	return artwork.Resolver{
 		Derived:     tracklink.Artwork,
 		Player:      &artwork.Player{Socket: cfg.CliampSocket},
+		SoundCloud:  artwork.NewSoundCloud(),
 		LastFM:      artwork.NewLastFM(cfg.LastFMAPIKey),
 		MusicBrainz: artwork.NewMusicBrainz(),
 	}

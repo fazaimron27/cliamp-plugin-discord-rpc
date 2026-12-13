@@ -133,6 +133,19 @@ func Find(path string) (Link, bool) {
 	return Link{}, false
 }
 
+// SoundCloudTrack reports the canonical SoundCloud track page for path. It is
+// the same URL Find publishes, exposed because the artwork source has to ask
+// SoundCloud about exactly the page the card links to. A path another provider
+// owns, a SoundCloud profile or set, and a local file all report false rather
+// than a URL that does not describe the track.
+func SoundCloudTrack(path string) (string, bool) {
+	link, ok := Find(path)
+	if !ok || link.Provider != soundcloudName {
+		return "", false
+	}
+	return link.URL, true
+}
+
 // uriTranslations is the translation mechanism's allowlist: the opaque prefix
 // a provider hands over, the provider it belongs to, the page it is translated
 // into, and the check its id has to pass. A prefix that matches and an id that

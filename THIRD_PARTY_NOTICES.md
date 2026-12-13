@@ -46,3 +46,20 @@ Optional. Used only when `plugins.discord-rpc.lastfm_api_key` is configured.
 - Since 1 December 2026 Last.fm requires the key's owner to have an active Pro
   subscription for non-scrobbling methods. The daemon falls through to the
   keyless sources when the key is refused.
+
+## SoundCloud
+
+Used to supply a SoundCloud track's own cover. When the playback path is a
+SoundCloud track page, the daemon reads that page's public oEmbed document and
+publishes the `thumbnail_url` it returns; it does not download or store the
+image.
+
+- Service: <https://soundcloud.com/>
+- Endpoint: <https://soundcloud.com/oembed> (public oEmbed, no key)
+- The document is requested once per track, with a descriptive `User-Agent`,
+  and cached for an hour; an answer without a thumbnail is retried after 30
+  seconds. Only a SoundCloud track page is requested.
+- The image URL is accepted only on `i1`-`i4.sndcdn.com`, and Discord's image
+  proxy fetches the bytes.
+- Terms: <https://soundcloud.com/terms-of-use> and
+  <https://developers.soundcloud.com/docs/api/terms-of-use>.

@@ -11,9 +11,10 @@ package artwork
 // The sources are ordered by what they cost and by what they are for. The path
 // supplies a thumbnail for free. The player supplies the exact cover from the
 // snapshot, and only a snapshot without one costs a state.get round trip.
-// Last.fm supplies pages, and an image when its key has Pro. MusicBrainz and
-// Cover Art Archive are the residue, consulted only for a track no provider
-// page covers and an image no cheaper source supplied.
+// Last.fm supplies pages, and an image when its key has Pro. SoundCloud supplies
+// the track's own cover for a SoundCloud page, once the player has not.
+// MusicBrainz and Cover Art Archive are the residue, consulted only for a track
+// no provider page covers and an image no cheaper source supplied.
 
 import (
 	"context"
@@ -41,8 +42,8 @@ type Request struct {
 }
 
 // Resolver merges the artwork sources for one track: the image from the first
-// of Derived, Player, LastFM and MusicBrainz that has one, and the pages from
-// the first of LastFM and MusicBrainz that has them.
+// of Derived, Player, SoundCloud, LastFM and MusicBrainz that has one, and the
+// pages from the first of LastFM and MusicBrainz that has them.
 //
 // The sources keep their own shapes rather than sharing an interface, because
 // they are different things and the shapes are what say so. Derived is a parse
@@ -68,6 +69,12 @@ type Resolver struct {
 	// LastFM supplies the track and artist pages, and an image when its key has
 	// Pro. It is optional; a nil value or an empty key is a keyless install.
 	LastFM *LastFM
+	// SoundCloud supplies the track's own cover, read from the page's public
+	// oEmbed document, when the path is a SoundCloud track. Its cover outranks
+	// Last.fm's catalog image and MusicBrainz's album cover because it is the
+	// track's own art, and it is consulted after the player because a snapshot
+	// cover costs no request. A nil value contributes nothing.
+	SoundCloud *SoundCloud
 	// MusicBrainz is the residue catalog and cover source. It is consulted only
 	// when the path identified no provider page and Last.fm did not supply the
 	// pages, or when no earlier source supplied an image. Its cover is
@@ -102,11 +109,19 @@ type Resolver struct {
 // the pages are already the provider's, but the card still has no picture, so
 // the cover half runs and the page half is ignored. That is the residue this
 // lookup exists for, not a request made for a card that was already complete.
+// SoundCloud is the provider whose own document can fill that image. Its cover
+// outranks both catalogs because it is the track's own art, so it is used
+// whatever Last.fm answered, and MusicBrainz is not asked once it resolves.
+// That is what keeps a SoundCloud card independent of MusicBrainz being
+// reachable.
 //
 // The player stays behind Last.fm because it is consulted for every path and a
 // socket nobody is listening on costs its timeout; moving it first would charge
 // that timeout to every track to save a round trip on the ones that get an
 // image. A snapshot that already carries the cover pays nothing either way.
+// SoundCloud stays behind the player because it costs a request, and only a
+// SoundCloud path can answer, so a card that already has a snapshot cover is
+// not asked about.
 //
 // Errors are reported alongside the merged answer rather than instead of it,
 // because the two are about different things: a catalog failure costs the links
@@ -158,6 +173,15 @@ func (r Resolver) Resolve(ctx context.Context, request Request, report func(Trac
 		playerImage = r.playerImage(ctx, request)
 		if playerImage != "" {
 			info.Image = playerImage
+		}
+	}
+
+	if !hasImage && playerImage == "" && r.SoundCloud != nil {
+		cover, err := r.SoundCloud.Artwork(ctx, request.Path)
+		if err != nil {
+			failures = append(failures, err)
+		} else if cover != "" {
+			info.Image = cover
 		}
 	}
 

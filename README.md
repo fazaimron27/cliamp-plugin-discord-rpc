@@ -80,9 +80,9 @@ service is a systemd *user* service and needs no root access.
 
 No Discord Developer Portal registration and no Last.fm API key are required. The
 community-maintained Cliamp Discord application is used by default, with its
-static artwork; cover art comes from the player, from provider thumbnails, and
-from MusicBrainz, and an optional Last.fm key adds exact pages and its own
-images.
+static artwork; cover art comes from the player, from provider thumbnails, from
+SoundCloud's own oEmbed document, and from MusicBrainz, and an optional Last.fm
+key adds exact pages and its own images.
 
 ## Install v1.15.0 from release
 
@@ -387,14 +387,17 @@ Without a key the card still gets:
 
 - the YouTube thumbnail derived from the playback path;
 - the cover Cliamp holds for a Spotify or Mixcloud track;
+- the track's own cover from SoundCloud's public oEmbed document, when the
+  playback path is a SoundCloud track;
 - a MusicBrainz recording and artist page, and an album-level Cover Art Archive
   image, for a music track no provider page covers — a local file, a radio
   stream, or a provider that publishes no public cover.
 
 MusicBrainz is matched by artist and title, so an obscure or differently titled
 track may find nothing and the card keeps the static asset. Its cover is the
-album's rather than the track's, which is why the player's own image always wins
-when it can be published.
+album's rather than the track's, which is why the player's own image and
+SoundCloud's own cover always win when they can be published, and why
+MusicBrainz stays the fallback rather than the first choice.
 
 Where no exact page exists, the track button falls back to a MusicBrainz
 recording search, which needs no key. So without one, a local music track still
@@ -419,7 +422,7 @@ The providers Cliamp offers, and what the card does with each:
 | Spotify | from Cliamp | provider page | provider search |
 | YouTube | video thumbnail | provider page | provider search |
 | YouTube Music | video thumbnail | provider page | provider search |
-| SoundCloud | MusicBrainz | provider page | provider search |
+| SoundCloud | SoundCloud oEmbed | provider page | provider search |
 | Tidal | MusicBrainz | provider page | catalog |
 | Yandex Music | MusicBrainz | provider page | catalog |
 | NetEase | MusicBrainz | provider page | catalog |
@@ -435,11 +438,13 @@ The providers Cliamp offers, and what the card does with each:
 | Audiobookshelf | MusicBrainz | — | catalog |
 | Qobuz | MusicBrainz | provider page | catalog |
 
-`from Cliamp` is the cover the snapshot carries, and `video thumbnail` is
-derived from the video id; neither needs a key. `MusicBrainz` means the player's
-own cover when Cliamp can publish it, then Last.fm's image when a key resolves
-one, then an album-level Cover Art Archive image; `Last.fm only` is a podcast
-episode, which MusicBrainz does not catalog. In a link column, `catalog` is
+`from Cliamp` is the cover the snapshot carries, `video thumbnail` is derived
+from the video id, and `SoundCloud oEmbed` is the track's own cover read from
+the provider's public document; none needs a key. `MusicBrainz` means the
+player's own cover when Cliamp can publish it, a SoundCloud track's own cover
+for SoundCloud, then Last.fm's image when a key resolves one, then an
+album-level Cover Art Archive image; `Last.fm only` is a podcast episode, which
+MusicBrainz does not catalog. In a link column, `catalog` is
 Last.fm's exact page when a key resolves one, then MusicBrainz's exact page or
 its search, so the artist stays linkable without a key; `provider search` is the
 service's own search for the artist's name. A dash means that provider's path is

@@ -408,6 +408,41 @@ func TestFindPassesThroughPageURLsAfterNarrowing(t *testing.T) {
 	}
 }
 
+// TestSoundCloudTrackOnlyNamesSoundCloudTracks is the guard the artwork source
+// asks about the same page the card links to. A path another provider owns, a
+// SoundCloud profile or set, and a local file are refusals, not a request made
+// against a URL that does not describe the track.
+func TestSoundCloudTrackOnlyNamesSoundCloudTracks(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"soundcloud page", "https://soundcloud.com/artist/song", "https://soundcloud.com/artist/song"},
+		{"query dropped", "https://soundcloud.com/artist/song?in=other/sets", "https://soundcloud.com/artist/song"},
+		{"mobile host normalised", "https://m.soundcloud.com/artist/song", "https://soundcloud.com/artist/song"},
+		{"trailing slash normalised", "https://soundcloud.com/artist/song/", "https://soundcloud.com/artist/song"},
+		{"profile tab", "https://soundcloud.com/artist/tracks", ""},
+		{"set", "https://soundcloud.com/artist/sets/summer", ""},
+		{"profile", "https://soundcloud.com/artist", ""},
+		{"mixcloud page", "https://www.mixcloud.com/artist/show", ""},
+		{"spotify uri", "spotify:track:4uLU6hMCjMI75M1A2tKUQC", ""},
+		{"local file", "/music/song.flac", ""},
+		{"empty", "", ""},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, ok := SoundCloudTrack(testCase.path)
+			if ok != (testCase.want != "") {
+				t.Fatalf("SoundCloudTrack(%q) ok=%v; want %v", testCase.path, ok, testCase.want != "")
+			}
+			if got != testCase.want {
+				t.Errorf("SoundCloudTrack(%q) = %q; want %q", testCase.path, got, testCase.want)
+			}
+		})
+	}
+}
+
 // TestArtistSearchEscapesTheName covers the one string this package composes
 // rather than translates: the artist name comes from metadata and can contain
 // separators that would otherwise break the route.

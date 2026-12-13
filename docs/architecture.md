@@ -324,44 +324,61 @@ what stops that document from holding the card indefinitely.
 
 The image is chosen by precedence, and the requests that feed it are made in
 cost order. Precedence is the derived thumbnail, then the player's own cover,
-then Last.fm's image, then an album-level Cover Art Archive image. The cheapest
-source is derived from the playback path: a YouTube video's id names a thumbnail
-on a host that publishes one, so the image arrives with no request at all. Next
-is the cover the player holds: the snapshot's `album_art_url` costs nothing
-beyond the snapshot the daemon has read, and only a snapshot without one asks
-`state.get`. A plugin that omits the field — Cliamp 2.5's Lua plugin, or an
-older build — takes that path. The catalogs come last, because each costs a
-request: Last.fm's `track.getInfo` when a key is configured, then MusicBrainz's
-Cover Art Archive `front-500` as the residue.
+then a SoundCloud track's own oEmbed cover, then Last.fm's image, then an
+album-level Cover Art Archive image. The cheapest source is derived from the
+playback path: a YouTube video's id names a thumbnail on a host that publishes
+one, so the image arrives with no request at all. Next is the cover the player
+holds: the snapshot's `album_art_url` costs nothing beyond the snapshot the
+daemon has read, and only a snapshot without one asks `state.get`. A plugin that
+omits the field — Cliamp 2.5's Lua plugin, or an older build — takes that path.
+A SoundCloud track then gets its own cover from the page's public oEmbed
+document, which is exact and needs no key; it is asked after the player so a
+snapshot cover costs nothing, and before MusicBrainz because the provider's art
+is the track's own. The catalogs come last, because each costs a request:
+Last.fm's `track.getInfo` when a key is configured, then MusicBrainz's Cover Art
+Archive `front-500` as the residue.
 
 The player's image outranks both catalogs because it is the track's own cover
-and costs no request. Last.fm outranks MusicBrainz because it is usually the
-exact cover rather than the album's. The player is consulted after Last.fm
-because a socket nobody is listening on costs its whole timeout, and charging
-that to every track would delay the cards that do not need the player; a
-snapshot that already carries the cover pays nothing either way.
+and costs no request. SoundCloud's cover outranks them for the same reason,
+which is what keeps a SoundCloud card independent of MusicBrainz being
+reachable. Last.fm outranks MusicBrainz because it is usually the exact cover
+rather than the album's. The player is consulted after Last.fm because a socket
+nobody is listening on costs its whole timeout, and charging that to every track
+would delay the cards that do not need the player; a snapshot that already
+carries the cover pays nothing either way. SoundCloud is consulted after the
+player because the document costs a request and only a SoundCloud path can
+answer it.
 
 The two cheaper sources are gated by their own rules rather than trusted. The
 snapshot cover is already the answer for the track it arrived with, so it needs
 no path match; the `state.get` answer is used only when the path it describes is
 the track being reported, because the player answers from live state and an
 answer can describe a track it has already left. Both are accepted only when the
-URL's host is one of the two on the allowlist: `i.scdn.co` for Spotify and
-`thumbnailer.mixcloud.com` for Mixcloud. It is an allowlist rather than a
-blocklist because a blocklist fails open the moment a provider is added. The
-consequence is deliberate: podcast artwork, whose host is whatever the
-publisher's feed points at, and local artwork, which is a `file://` URL, are
-refused and those tracks fall back to the catalogs. Anything added to the list
-is a host whose URLs are public by construction.
+URL's host is on the allowlist: `i.scdn.co` for Spotify,
+`thumbnailer.mixcloud.com` for Mixcloud, and the four `i1`-`i4.sndcdn.com`
+artwork shards. It is an allowlist rather than a blocklist because a blocklist
+fails open the moment a provider is added. The consequence is deliberate:
+podcast artwork, whose host is whatever the publisher's feed points at, and
+local artwork, which is a `file://` URL, are refused and those tracks fall back
+to the catalogs. Anything added to the list is a host whose URLs are public by
+construction.
+
+The SoundCloud rows are not snapshot rows. Cliamp publishes no SoundCloud
+cover, so the source reads the provider's own oEmbed answer and accepts only a
+thumbnail on one of those shards; an answer naming any other host is a miss,
+and a shard SoundCloud adds later is a row to verify rather than a suffix that
+fails open.
 
 The list is short because the snapshot rarely carries a remote cover. Of
-Cliamp's providers, only Spotify and Mixcloud publish one. The rest either omit
-it or expose it solely through a method Cliamp calls for its own UI, and
-embedded art is a `file://` cache path Discord cannot render. Widening the
-allowlist is therefore a provider change first; guessing a CDN host from a
-provider's public page would put an unverified destination on the card, and
-MusicBrainz's album-level cover remains the tier for those tracks until a
-provider emits a real URL.
+Cliamp's providers, only Spotify and Mixcloud publish one; SoundCloud is the
+exception in the other direction, because the daemon asks its own public
+document. The rest either omit the cover or expose it solely through a method
+Cliamp calls for its own UI, and embedded art is a `file://` cache path Discord
+cannot render. Widening the allowlist for a snapshot cover is therefore a
+provider change first; guessing a CDN host from a provider's public page would
+put an unverified destination on the card, and MusicBrainz's album-level cover
+remains the tier for those tracks until a provider emits a real URL. A provider
+with its own public document, as SoundCloud has, is the other verified route.
 
 A non-empty snapshot cover that fails those rules is a miss, not a reason to ask
 the player again: the player answers from the same state and would report the
@@ -401,7 +418,14 @@ for an hour, a miss for 30 seconds, and cover answers on the same split. A
 search and its cover check share one rate limiter, so a track that needs both
 still costs two paced requests, never two in parallel. A release group with no
 front image is the archive's 404 and not a failure; a 5xx is a failure and is
-reported. When every source misses, the image falls back to the Discord
+reported.
+
+SoundCloud's document is read once per track and remembered on the same split:
+a URL for an hour, an answer without one for 30 seconds. A 404 means the track
+is private or gone, not that the service failed; a 5xx is a failure and is
+reported as `SoundCloud returned HTTP ...` beside the merged answer. Only a
+SoundCloud track page is asked, so the source costs nothing on every other
+provider. When every source misses, the image falls back to the Discord
 application asset configured by `--large-image`.
 
 Lookups run on their own goroutine, and the loop publishes a Listening activity
@@ -419,9 +443,9 @@ complete merged answer rather than one source's contribution, so the per-field
 precedence holds between them and no report can shadow the pages. A path the
 derived source cannot read is reported exactly once, at the end — the snapshot
 cover, when there is one, is merged into that report — and the `state.get`
-fallback is consulted after Last.fm and before MusicBrainz so that a socket
-nobody is listening on charges its timeout to the tracks that need Last.fm
-anyway rather than to every track.
+fallback is consulted after Last.fm and before SoundCloud and MusicBrainz so
+that a socket nobody is listening on charges its timeout to the tracks that
+need Last.fm anyway rather than to every track.
 
 The community-maintained default Discord application ID is used unless a custom
 ID is supplied through `--app-id`, `CLIAMP_DISCORD_APP_ID`, or
