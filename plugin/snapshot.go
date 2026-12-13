@@ -11,7 +11,7 @@ import (
 
 // pluginVersion is the release this plugin reports to cliamp-rpcd. It must
 // match the version in plugin.json and the daemon's release line.
-const pluginVersion = "1.16.0"
+const pluginVersion = "1.16.1"
 
 // defaultTransport is the transport the daemon also assumes when config.toml
 // names none. The WebAssembly plugin only implements it.
