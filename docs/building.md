@@ -46,7 +46,7 @@ uses IPC.
 ## Build the daemon
 
 ```sh
-git clone --branch v1.17.1 --single-branch \
+git clone --branch v1.17.2 --single-branch \
   https://github.com/fazaimron27/cliamp-plugin-discord-rpc.git
 cd cliamp-plugin-discord-rpc
 go test ./...
