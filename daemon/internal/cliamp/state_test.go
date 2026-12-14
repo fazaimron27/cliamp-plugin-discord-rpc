@@ -1,15 +1,14 @@
 package cliamp_test
 
-// This file tests the state request against a fake Cliamp socket: the v2 frame
-// it must send, the snapshot it must decode, and the answers that must be
-// reported as failures rather than read as an empty track. An empty track is
-// indistinguishable from "the player holds no artwork", so a malformed reply
-// that decoded to one would silently disable the tier that depends on it.
+// This file tests the state request against a fake Cliamp socket: the protocol
+// 3 request and its result, the fallback to the version 2 snapshot, and the
+// answers that must be reported as failures rather than read as an empty track.
+// An empty track is indistinguishable from "the player holds no artwork", so a
+// malformed reply that decoded to one would silently disable the tier that
+// depends on it.
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"net"
 	"path/filepath"
 	"strings"
@@ -19,42 +18,50 @@ import (
 	cliampipc "github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/cliamp"
 )
 
-// serveState replies to one request with the given raw frame, and returns a
-// channel carrying the request frame it was asked with. A handler callback like
-// serveConn's would be more general, but every caller here wants the same two
-// things — read the request, write a canned reply — so the helper does both and
-// the channel is how a test inspects what was sent.
-func serveState(t *testing.T, socket, reply string) <-chan map[string]any {
+// invalidVersionLine is what a version 2 server answers a version 3 request
+// with: the request was understood, and its version was refused.
+const invalidVersionLine = `{"version":2,"ok":false,"error":{"code":"invalid_version","message":"unsupported protocol version"}}`
+
+// serveState hands each connection to handle and records every request it saw,
+// so a test can inspect the protocol sequence as well as the decode. The
+// handler writes its own answer, because one case deliberately lets the client
+// hang up before the reply is finished.
+func serveState(t *testing.T, socket string, handle func(n int, conn net.Conn, request fakeRequest)) <-chan fakeRequest {
 	t.Helper()
-	asked := make(chan map[string]any, 1)
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		scanner := bufio.NewScanner(conn)
-		if !scanner.Scan() {
-			return
-		}
-		var frame map[string]any
-		_ = json.Unmarshal(scanner.Bytes(), &frame)
-		asked <- frame
-		_, _ = conn.Write([]byte(reply + "\n"))
-	}()
-	return asked
+	requests := make(chan fakeRequest, 4)
+	serveFake(t, socket, func(n int, conn net.Conn, request fakeRequest) {
+		requests <- request
+		handle(n, conn, request)
+	})
+	return requests
 }
 
-// TestStateReadsTheTrackAndItsArtwork covers the exchange itself: the version 2
-// frame carrying method state.get, and the snapshot underneath the snapshot key.
-func TestStateReadsTheTrackAndItsArtwork(t *testing.T) {
+// serveVersionTwoState models the released player: a version 3 request is
+// refused and the version 2 request gets the case's answer.
+func serveVersionTwoState(t *testing.T, socket, reply string) <-chan fakeRequest {
+	t.Helper()
+	return serveState(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
+		if request.Version != 2 {
+			writeRawFrame(t, conn, invalidVersionLine)
+			return
+		}
+		writeRawFrame(t, conn, reply)
+	})
+}
+
+// TestStateReadsVersionThreeState covers the newer exchange: a protocol 3
+// state.get whose answer carries the state itself in result.
+func TestStateReadsVersionThreeState(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	serveState(t, socket, `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"spotify:track:abc","album_art_url":"https://i.scdn.co/image/x"}}}`)
+	requests := serveState(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
+		if request.Version != 3 {
+			t.Errorf("request version = %d; want 3", request.Version)
+		}
+		if request.Method != "state.get" {
+			t.Errorf("request method = %q; want state.get", request.Method)
+		}
+		writeRawFrame(t, conn, `{"version":3,"id":"discord-rpc-state","ok":true,"result":{"track":{"path":"spotify:track:abc","album_art_url":"https://i.scdn.co/image/x"}}}`)
+	})
 
 	snapshot, err := cliampipc.State(context.Background(), socket)
 	if err != nil {
@@ -66,24 +73,66 @@ func TestStateReadsTheTrackAndItsArtwork(t *testing.T) {
 	if snapshot.Track.AlbumArtURL != "https://i.scdn.co/image/x" {
 		t.Errorf("Track.AlbumArtURL = %q; want the artwork URL", snapshot.Track.AlbumArtURL)
 	}
+
+	first := <-requests
+	if first.Version != 3 {
+		t.Errorf("first request version = %d; want 3", first.Version)
+	}
+	select {
+	case extra := <-requests:
+		t.Errorf("made a second request (version %d); want one", extra.Version)
+	case <-time.After(50 * time.Millisecond):
+	}
 }
 
-// TestStateSendsTheVersionTwoFrame pins the request shape. Cliamp rejects an
-// unversioned or misaddressed frame rather than interpreting it, so a request
-// that drifted here would fail as an unexplained absence of artwork.
-func TestStateSendsTheVersionTwoFrame(t *testing.T) {
+// TestStateFallsBackToVersionTwo pins the request sequence against the
+// released player: version 3 first, then the version 2 frame after
+// invalid_version, and the snapshot underneath the snapshot key.
+func TestStateFallsBackToVersionTwo(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	asked := serveState(t, socket, `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{}}`)
+	requests := serveVersionTwoState(t, socket, `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"spotify:track:abc","album_art_url":"https://i.scdn.co/image/x"}}}`)
 
-	if _, err := cliampipc.State(context.Background(), socket); err != nil {
+	snapshot, err := cliampipc.State(context.Background(), socket)
+	if err != nil {
 		t.Fatalf("State() error = %v", err)
 	}
-	frame := <-asked
-	if frame["version"] != float64(2) {
-		t.Errorf("request version = %v; want 2", frame["version"])
+	if snapshot.Track.Path != "spotify:track:abc" || snapshot.Track.AlbumArtURL != "https://i.scdn.co/image/x" {
+		t.Errorf("snapshot = %#v; want the version 2 track and artwork", snapshot)
 	}
-	if frame["method"] != "state.get" {
-		t.Errorf("request method = %v; want state.get", frame["method"])
+
+	first := <-requests
+	if first.Version != 3 || first.Method != "state.get" {
+		t.Errorf("first request = version %d method %q; want the version 3 attempt", first.Version, first.Method)
+	}
+	second := <-requests
+	if second.Version != 2 || second.Method != "state.get" {
+		t.Errorf("second request = version %d method %q; want the version 2 fallback", second.Version, second.Method)
+	}
+}
+
+// TestStateDoesNotFallBackOnAnotherError keeps a real failure from being
+// presented as the wrong protocol. Only invalid_version earns a retry, and it
+// is spent once.
+func TestStateDoesNotFallBackOnAnotherError(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	requests := serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
+		writeRawFrame(t, conn, `{"version":3,"id":"discord-rpc-state","ok":false,"error":{"code":"unavailable","message":"no dispatcher"}}`)
+	})
+
+	if _, err := cliampipc.State(context.Background(), socket); err == nil {
+		t.Fatal("State() ignored a real error; want a failure")
+	} else if !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("err = %v; want it to name the server error", err)
+	}
+
+	first := <-requests
+	if first.Version != 3 {
+		t.Errorf("first request version = %d; want 3", first.Version)
+	}
+	select {
+	case extra := <-requests:
+		t.Errorf("made a second request (version %d); want no fallback", extra.Version)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 
@@ -96,11 +145,11 @@ func TestStateReportsEveryUnusableAnswer(t *testing.T) {
 		reply string
 	}{
 		{
-			name:  "an older Cliamp rejects the version",
-			reply: `{"version":1,"id":"discord-rpc-state","ok":false,"error":{"code":"invalid_version","message":"unsupported"}}`,
+			name:  "a server that rejects the version in both protocols",
+			reply: invalidVersionLine,
 		},
 		{
-			name:  "a version we do not speak, with nothing else wrong with it",
+			name:  "a version we did not negotiate, with nothing else wrong with it",
 			reply: `{"version":1,"id":"discord-rpc-state","ok":true,"snapshot":{}}`,
 		},
 		{
@@ -116,7 +165,7 @@ func TestStateReportsEveryUnusableAnswer(t *testing.T) {
 			reply: `{"version":2,"id":"discord-rpc-state","ok":false}`,
 		},
 		{
-			name:  "a success with no snapshot",
+			name:  "a success with no state",
 			reply: `{"version":2,"id":"discord-rpc-state","ok":true}`,
 		},
 		{
@@ -131,7 +180,7 @@ func TestStateReportsEveryUnusableAnswer(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			socket := filepath.Join(t.TempDir(), "cliamp.sock")
-			serveState(t, socket, testCase.reply)
+			serveVersionTwoState(t, socket, testCase.reply)
 			if snapshot, err := cliampipc.State(context.Background(), socket); err == nil {
 				t.Fatalf("State() = %+v, nil; want an error", snapshot)
 			}
@@ -139,14 +188,36 @@ func TestStateReportsEveryUnusableAnswer(t *testing.T) {
 	}
 }
 
+// A version 3 success that carries no result is the same failure as the version
+// 2 one: there is no state to read, and an empty track would claim there is.
+func TestStateReportsAVersionThreeAnswerWithNoState(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
+		writeRawFrame(t, conn, `{"version":3,"id":"discord-rpc-state","ok":true}`)
+	})
+
+	if _, err := cliampipc.State(context.Background(), socket); err == nil {
+		t.Fatal("State() accepted a version 3 answer with no result; want an error")
+	}
+}
+
 // TestStateReportsAnOversizedReply covers the buffer cap. A reply past the
 // scanner's limit must be reported, not truncated: a truncated frame that
 // happened to decode would read as a track with no artwork, which is the
-// failure mode that disables the player tier without saying so.
+// failure mode that disables the player tier without saying so. The client
+// hangs up once the frame passes its cap, so the ignored write error below is
+// the behavior under test rather than a broken fake.
 func TestStateReportsAnOversizedReply(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	padding := strings.Repeat("x", 256*1024)
-	serveState(t, socket, `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"`+padding+`"}}}`)
+	oversized := `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"` + padding + `"}}}`
+	serveState(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
+		if request.Version != 2 {
+			writeRawFrame(t, conn, invalidVersionLine)
+			return
+		}
+		_, _ = conn.Write([]byte(oversized + "\n"))
+	})
 
 	if _, err := cliampipc.State(context.Background(), socket); err == nil {
 		t.Fatal("State() succeeded on an oversized reply; want an error")
@@ -163,7 +234,8 @@ func TestStateReportsAMissingSocket(t *testing.T) {
 }
 
 // TestStateReportsASilentListener covers a connection that closes without
-// answering, which must not read as an empty track either.
+// answering, which must not read as an empty track either. A silent socket is
+// not a version refusal, so there is no fallback to mask it.
 func TestStateReportsASilentListener(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	listener, err := net.Listen("unix", socket)

@@ -37,6 +37,49 @@ func serveCheckCliamp(t *testing.T, pluginVersion string) string {
 	return socket
 }
 
+// serveCheckCliampV3 is the same harness on a Cliamp 3 build: protocol 3 is
+// accepted directly, with no fallback connection.
+func serveCheckCliampV3(t *testing.T, pluginVersion string) string {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	serveCliampStatusV3(t, socket, pluginVersion, "playing", release)
+	return socket
+}
+
+// The Cliamp probe names the protocol it settled on. "subscribed" alone cannot
+// tell a 2.5 player from a Cliamp 3 build, and that is the first thing a report
+// copied into an issue needs to answer.
+func TestCheckNamesTheNegotiatedProtocol(t *testing.T) {
+	cases := []struct {
+		name  string
+		want  string
+		serve func(*testing.T, string) string
+	}{
+		{name: "version 2", want: "IPC v2", serve: serveCheckCliamp},
+		{name: "version 3", want: "IPC v3", serve: serveCheckCliampV3},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			socket := testCase.serve(t, version.Number)
+			cfg := config.Config{
+				ApplicationID: config.DefaultApplicationID,
+				CliampSocket:  socket,
+			}
+
+			var out bytes.Buffer
+			code := check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0\n%s", code, out.String())
+			}
+			if !strings.Contains(out.String(), testCase.want) {
+				t.Errorf("report does not name %q:\n%s", testCase.want, out.String())
+			}
+		})
+	}
+}
+
 // A healthy environment — a subscribed Cliamp, a reachable Discord, and a
 // configured Last.fm key — exits 0, reports every probe, and names the daemon
 // version without reporting anything failed.

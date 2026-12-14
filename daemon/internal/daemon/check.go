@@ -152,13 +152,13 @@ func check(ctx context.Context, cfg config.Config, client discordClient, resolve
 			reportPlugin(detail)
 		}
 	} else {
-		states, err := cliampipc.Subscribe(ctx, cfg.CliampSocket, diag.Discard())
+		sub, err := cliampipc.Subscribe(ctx, cfg.CliampSocket, diag.Discard())
 		if err != nil {
 			fail("cliamp", err.Error())
 			line("skip", "plugin", "not readable without a Cliamp subscription")
 		} else {
-			line("ok", "cliamp", fmt.Sprintf("subscribed to %s at %s", cliampipc.PlaybackTopic, cfg.CliampSocket))
-			status, detail := pluginVersion(ctx, states)
+			line("ok", "cliamp", fmt.Sprintf("subscribed to %s at %s over IPC v%d", cliampipc.PlaybackTopic, cfg.CliampSocket, sub.Protocol))
+			status, detail := pluginVersion(ctx, sub.States)
 			line(status, "plugin", detail)
 		}
 	}
