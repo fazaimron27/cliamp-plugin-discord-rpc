@@ -291,7 +291,7 @@ cliamp-plugin-discord-rpc/
   `--update` command, which installs a release by running that release's own
   installer rather than by carrying one of its own, drives the plugin half
   through the Cliamp that owns the socket rather than through `PATH`, and asks
-  that player to reload the new module.
+  that player to reload the new module when it supports one.
 - `daemon/internal/style` holds this repository's comment convention, the one
   written for contributors in `docs/comments.md`. It has no API on purpose: a
   convention belongs to no single package, so this one exists to give the guard

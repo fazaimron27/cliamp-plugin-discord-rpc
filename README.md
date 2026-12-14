@@ -586,11 +586,11 @@ too, it installs the daemon half, prints the two plugin commands for you to
 run, and exits non-zero — the two halves would otherwise be left on different
 release lines.
 
-If a player is running, the install is followed by a plugin reload in that
-player: Cliamp 3 keeps the loaded module in memory, so the file on disk can be
-the new release while the player still runs the old one. A reload that fails
-prints a warning and leaves the install in place; restarting Cliamp loads the
-new plugin.
+If a player is running and supports it, the install is followed by a plugin
+reload. Cliamp 3 keeps the loaded module in memory, so without one the file on
+disk can be the new release while the player still runs the old one; a failed
+reload prints a warning and leaves the install in place. Cliamp 2.x has no
+reload command, so a failed reload there is expected and is not reported.
 
 Separately from that comparison, the daemon asks GitHub once a day whether a newer
 release of this project exists, and logs a line the first time it sees one. That

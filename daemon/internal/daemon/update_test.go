@@ -35,13 +35,16 @@ type recorded struct {
 
 // recorder is the runner these tests drive: it records every command in the order
 // it was asked for one, answers with an error at the call a test names, and hands
-// back whatever output the test put in it.
+// back whatever output the test put in it. byCommand, when set, overrides that
+// output for the named command, so a test can answer a help probe differently from
+// an install.
 type recorder struct {
-	mu       sync.Mutex
-	calls    []recorded
-	output   []byte
-	failAt   int
-	failWith error
+	mu        sync.Mutex
+	calls     []recorded
+	output    []byte
+	byCommand map[string][]byte
+	failAt    int
+	failWith  error
 }
 
 // Run records the command, answers with the output the test set, and fails when
@@ -50,10 +53,17 @@ func (r *recorder) Run(ctx context.Context, dir, name string, args ...string) ([
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, recorded{dir: dir, name: name, args: args})
-	if r.failAt > 0 && len(r.calls) == r.failAt {
-		return r.output, r.failWith
+	output := r.output
+	if r.byCommand != nil {
+		rendered := strings.Join(append([]string{name}, args...), " ")
+		if specific, ok := r.byCommand[rendered]; ok {
+			output = specific
+		}
 	}
-	return r.output, nil
+	if r.failAt > 0 && len(r.calls) == r.failAt {
+		return output, r.failWith
+	}
+	return output, nil
 }
 
 // commands renders each recorded call as one string, so a test can compare the
@@ -685,8 +695,9 @@ func TestUpdateInstallsThePluginWithTheRunningPlayer(t *testing.T) {
 	}
 }
 
-// A stopped player leaves no pid file, and Cliamp 2.5 does not write one at all,
-// so the ordinary fallback stays: use the cliamp on PATH.
+// A stopped player leaves no pid file, so the ordinary fallback remains: use the
+// cliamp on PATH. That is also the only path a Cliamp 2.x machine can take when
+// no player is running.
 func TestUpdateFallsBackToThePATHPlayerWhenNoneIsRunning(t *testing.T) {
 	newRelease := "v" + newerLine(t)
 	h := newHarness()
@@ -723,8 +734,9 @@ func TestUpdateFallsBackToThePATHPlayerWhenNoneIsRunning(t *testing.T) {
 }
 
 // A reload failure is not an install failure: the new module is already on disk.
-// The running player keeping the old code is reported so the user can restart it,
-// and the update still succeeds and restarts the service.
+// When the running player offers a reload command, keeping the old code is
+// reported so the user can restart it, and the update still succeeds and
+// restarts the service.
 func TestUpdateSucceedsWhenTheRunningPlayerCannotReload(t *testing.T) {
 	newRelease := "v" + newerLine(t)
 	h := newHarness()
@@ -732,6 +744,9 @@ func TestUpdateSucceedsWhenTheRunningPlayerCannotReload(t *testing.T) {
 	player := "/home/user/src/cliamp/cliamp"
 	h.deps.player = func(string) string { return player }
 	h.run.failAt = 4
+	h.run.byCommand = map[string][]byte{
+		player + " plugins --help": []byte("COMMANDS:\n   reload       reload approved code for active plugins\n"),
+	}
 
 	code := h.upgrade(config.Config{CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
 
@@ -745,6 +760,45 @@ func TestUpdateSucceedsWhenTheRunningPlayerCannotReload(t *testing.T) {
 		t.Fatalf("the failed reload was not reported:\n%s", h.out.String())
 	}
 	got := h.run.commands()
+	if last := got[len(got)-1]; last != "systemctl --user try-restart cliamp-rpcd.service" {
+		t.Fatalf("last command = %q, want the restart", last)
+	}
+}
+
+// Cliamp 2.x writes the same socket pid as 3.x, so a resolved player is not by
+// itself evidence that a reload is possible. Its plugins command has no reload
+// subcommand, and asking it to reload fails with "No help topic". That is the
+// version of the player, not a failed update: the plugin was installed and the
+// player loads it with the rest of its code, so there is nothing to warn about.
+func TestUpdateDoesNotWarnWhenTheRunningPlayerHasNoReload(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.src.latest = newRelease
+	player := "/home/user/.local/bin/cliamp"
+	h.deps.player = func(string) string { return player }
+	h.run.failAt = 4
+	h.run.byCommand = map[string][]byte{
+		player + " plugins --help": []byte("NAME:\n   cliamp plugins - manage plugins\n\nCOMMANDS:\n   install      install a plugin\n   remove       remove a plugin\n"),
+	}
+
+	code := h.upgrade(config.Config{CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if strings.Contains(h.out.String(), "did not reload") {
+		t.Fatalf("a player without reload was warned about:\n%s", h.out.String())
+	}
+	got := h.run.commands()
+	asked := false
+	for _, command := range got {
+		if command == player+" plugins --help" {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Fatalf("commands = %v, want the help probe", got)
+	}
 	if last := got[len(got)-1]; last != "systemctl --user try-restart cliamp-rpcd.service" {
 		t.Fatalf("last command = %q, want the restart", last)
 	}
