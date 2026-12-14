@@ -247,8 +247,10 @@ const restartWarning = "cliamp-rpcd.service was not restarted: run systemctl --u
 // old one, and --check reports a mismatch that the install was supposed to
 // remove. The reload is best effort: the new module is already written, and a
 // player that refuses to reload is a reason to say so and tell the user to
-// restart it, not a reason to call the update failed. It is skipped on the PATH
-// fallback, where no player is running and Cliamp 2.x has no reload command.
+// restart it, not a reason to call the update failed. Cliamp 2.x writes the same
+// socket pid but has no reload subcommand, so support is read from the player's
+// own help rather than assumed from the pid; when it is absent there is nothing
+// to warn about.
 func installPlugin(ctx context.Context, target, socketPath string, deps upgradeDeps, out io.Writer) bool {
 	command := "cliamp"
 	running := false
@@ -279,10 +281,32 @@ func installPlugin(ctx context.Context, target, socketPath string, deps upgradeD
 	reportTrust(out, output)
 	if running {
 		if _, err := deps.runner.Run(ctx, "", command, "plugins", "reload", pluginName); err != nil {
-			reportLine(out, "warn", "plugin", "the running Cliamp did not reload the plugin; restart Cliamp to load "+tag(target))
+			if playerSupportsReload(ctx, command, deps) {
+				reportLine(out, "warn", "plugin", "the running Cliamp did not reload the plugin; restart Cliamp to load "+tag(target))
+			}
 		}
 	}
 	return true
+}
+
+// playerSupportsReload reports whether command's plugins command offers reload.
+//
+// The resolved player is not enough to answer this. Cliamp 2.x writes the same
+// socket pid as 3.x and answers "No help topic for 'reload'" when asked, so the
+// subcommand list is the evidence: 3.x lists reload there, 2.x does not. A help
+// command that fails is treated as no support, which keeps a broken or unusual
+// player from turning its missing subcommand into a warning about the update.
+func playerSupportsReload(ctx context.Context, command string, deps upgradeDeps) bool {
+	output, err := deps.runner.Run(ctx, "", command, "plugins", "--help")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == "reload" {
+			return true
+		}
+	}
+	return false
 }
 
 // trustFacts are what Cliamp says about a plugin it installs, in the order it
@@ -490,7 +514,9 @@ func newUpgradeDeps() upgradeDeps {
 // Everything that can go wrong means "no running player": a missing or malformed
 // pid file, a process that has exited, or a socket path with no adjacent file.
 // The caller falls back to PATH for those, which is the ordinary case for a
-// stopped player and for Cliamp 2.x, which writes no pid file.
+// stopped player. A running Cliamp 2.x does write the pid, so this function
+// returns it too; whether that player can reload is a separate question answered
+// by playerSupportsReload.
 func runningPlayer(socketPath string) string {
 	if socketPath == "" {
 		return ""
