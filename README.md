@@ -401,9 +401,9 @@ The providers Cliamp offers, and what the card does with each:
 | YouTube | video thumbnail | provider page | provider search |
 | YouTube Music | video thumbnail | provider page | provider search |
 | SoundCloud | SoundCloud oEmbed | provider page | provider search |
-| Tidal | MusicBrainz | provider page | catalog |
-| Yandex Music | MusicBrainz | provider page | catalog |
-| NetEase | MusicBrainz | provider page | catalog |
+| Tidal | from Cliamp | provider page | catalog |
+| Yandex Music | from Cliamp | provider page | catalog |
+| NetEase | from Cliamp | provider page | catalog |
 | Mixcloud | from Cliamp | provider page | catalog |
 | Local | MusicBrainz | — | catalog |
 | Podcasts | Last.fm only | — | catalog |
@@ -414,7 +414,7 @@ The providers Cliamp offers, and what the card does with each:
 | Jellyfin | MusicBrainz | — | catalog |
 | Emby | MusicBrainz | — | catalog |
 | Audiobookshelf | MusicBrainz | — | catalog |
-| Qobuz | MusicBrainz | provider page | catalog |
+| Qobuz | from Cliamp | provider page | catalog |
 
 `from Cliamp` is the cover the snapshot carries, `video thumbnail` is derived
 from the video id, and `SoundCloud oEmbed` is the track's own cover read from

@@ -145,27 +145,23 @@ func TestPlayerRefusesEveryUnpublishableURL(t *testing.T) {
 	}
 }
 
-// TestPlayerRefusesProposedHostsUntilAProviderPublishesThem pins the decision
-// in #118: Tidal, Yandex and Qobuz were expected to need their CDN hosts on the
-// allowlist, but none of the official providers publishes a remote cover in the
-// snapshot yet, and iBroadcast's ArtworkFor is only called for Cliamp's own UI.
-// Adding a host before a provider emits one would be a guess; these stay
-// refused until a real response proves the host. SoundCloud is not in this
-// list: its cover comes from its own public oEmbed document, so its shards are
-// a verified answer rather than a guess. TestUsableMatchesTheArtworkAllowlist
-// is the guard for those rows.
-func TestPlayerRefusesProposedHostsUntilAProviderPublishesThem(t *testing.T) {
+// TestPlayerRefusesTheConfiguredArtworkServer pins the one remote cover the
+// snapshot can still carry without a row: iBroadcast's ArtworkFor reaches the
+// snapshot, but its host is artwork.ibroadcast.com or the artwork_server the
+// owner configured, so the daemon cannot pin it. The provider CDNs now have
+// rows because their providers emit the URL; the allowlist test is their guard.
+func TestPlayerRefusesTheConfiguredArtworkServer(t *testing.T) {
 	urls := []string{
-		"https://resources.tidal.com/images/1b2c3d4e/640x640.jpg",
-		"https://avatars.yandex.net/get-music-content/12345/abc/400x400",
-		"https://static.qobuz.com/images/covers/ab/cd/abcdef_600.jpg",
 		"https://artwork.ibroadcast.com/artwork/1234-300",
+		"https://artwork.example.net/artwork/1234-300",
 	}
 	for _, url := range urls {
-		player := playerAnswering(snapshotOf("tidal://track/1", url))
-		info := player.Resolve(context.Background(), artwork.Request{Path: "tidal://track/1"})
+		player := playerAnswering(snapshotOf("ibroadcast:track:1234", url))
+		info := player.Resolve(context.Background(), artwork.Request{
+			Path: "ibroadcast:track:1234",
+		})
 		if info.Image != "" {
-			t.Errorf("Resolve() published %q; want it refused until a provider emits it", info.Image)
+			t.Errorf("Resolve() published %q; want the host refused", info.Image)
 		}
 	}
 }
@@ -227,15 +223,23 @@ func TestUsableMatchesTheArtworkAllowlist(t *testing.T) {
 	}{
 		{"https://i.scdn.co/image/x", true},
 		{"https://thumbnailer.mixcloud.com/x", true},
-		{"https://i1.sndcdn.com/artworks-abc-t500x500.jpg", true},
-		{"https://i2.sndcdn.com/artworks-abc-t500x500.jpg", true},
-		{"https://i3.sndcdn.com/artworks-abc-t500x500.jpg", true},
-		{"https://i4.sndcdn.com/artworks-abc-t500x500.jpg", true},
+		{"https://resources.tidal.com/images/1b2c3d4e/640x640.jpg", true},
+		{"https://avatars.yandex.net/get-music-content/1/abc/400x400", true},
+		{"https://static.qobuz.com/images/covers/ab/cd/abcdef_600.jpg", true},
+		{"https://p1.music.126.net/a==/1.jpg", true},
+		{"https://p2.music.126.net/a==/1.jpg", true},
+		{"https://p3.music.126.net/a==/1.jpg", true},
+		{"https://p4.music.126.net/a==/1.jpg", true},
 		{"https://I1.SNDCDN.COM/artworks-abc-t500x500.jpg", true},
 		{"http://i.scdn.co/image/x", false},
 		{"https://i.scdn.co.evil.example/image/x", false},
 		{"https://m.i.scdn.co/image/x", false},
 		{"https://user:pass@i.scdn.co/image/x", false},
+		{"https://resources.tidal.com.evil.example/images/x.jpg", false},
+		{"https://m.avatars.yandex.net/get-music-content/1/abc/400x400", false},
+		{"https://static.qobuz.com.evil.example/images/x.jpg", false},
+		{"https://p5.music.126.net/a==/1.jpg", false},
+		{"https://music.126.net/a==/1.jpg", false},
 		{"https://sndcdn.com/artworks-abc-t500x500.jpg", false},
 		{"https://sndcdn.com.evil.example/artworks-abc-t500x500.jpg", false},
 		{"https://i5.sndcdn.com/artworks-abc-t500x500.jpg", false},
