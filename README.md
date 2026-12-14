@@ -578,9 +578,13 @@ update started from there fails. That refusal is the hardening working.
 
 The command installs the release's own published installer, so what it downloads
 is verified against the workflow attestation and the published checksum exactly
-as a manual install is. If `cliamp` is not on `PATH` it installs the daemon half,
-prints the two plugin commands for you to run, and exits non-zero — the two
-halves would otherwise be left on different release lines.
+as a manual install is. The plugin half is installed by the Cliamp that owns the
+daemon's socket, not by whichever `cliamp` is first on `PATH`: a Cliamp 3 build
+and a released 2.x build install different plugin formats under the same ID. If
+no player is running, it falls back to `cliamp` on `PATH`; if that is missing
+too, it installs the daemon half, prints the two plugin commands for you to
+run, and exits non-zero — the two halves would otherwise be left on different
+release lines.
 
 Separately from that comparison, the daemon asks GitHub once a day whether a newer
 release of this project exists, and logs a line the first time it sees one. That

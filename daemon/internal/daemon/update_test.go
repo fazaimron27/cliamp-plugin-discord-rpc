@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -160,6 +161,7 @@ func newHarness() *harness {
 		runner:   h.run,
 		lookPath: lookPathWithout(),
 		releases: h.src,
+		player:   func(string) string { return "" },
 		binary:   "/home/user/.local/bin/cliamp-rpcd",
 	}
 	return h
@@ -638,6 +640,130 @@ func TestUpdateDrivesThePluginHalfAndTheRestart(t *testing.T) {
 		if !strings.Contains(h.out.String(), line) {
 			t.Fatalf("output omits %q:\n%s", line, h.out.String())
 		}
+	}
+}
+
+// The plugin half must be installed by the Cliamp that owns the socket, not by
+// whichever binary PATH resolves. A machine can run a Cliamp 3 build while the
+// released 2.5 binary is still first on PATH, and the two lines install
+// different plugin formats. Using PATH there would update the Lua half and
+// leave the wasm the running player loads at its old version.
+func TestUpdateInstallsThePluginWithTheRunningPlayer(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.src.latest = newRelease
+	h.deps.lookPath = lookPathWithout("cliamp")
+	socket := "/home/user/.config/cliamp/cliamp.sock"
+	player := "/home/user/src/cliamp/cliamp"
+	h.deps.player = func(got string) string {
+		if got != socket {
+			t.Errorf("player socket = %q, want the configured %q", got, socket)
+		}
+		return player
+	}
+
+	code := h.upgrade(config.Config{CliampSocket: socket})
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	want := []string{
+		"sh " + filepath.Join(h.run.dirs()[0], "install.sh") + " --version " + newRelease + " --bin-dir /home/user/.local/bin",
+		player + " plugins remove discord-rpc",
+		player + " plugins install " + release.Repository + "@" + newRelease + " --yes",
+		"systemctl --user try-restart cliamp-rpcd.service",
+	}
+	got := h.run.commands()
+	if len(got) != len(want) {
+		t.Fatalf("commands = %v, want %v", got, want)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("command %d = %q, want %q", index, got[index], want[index])
+		}
+	}
+}
+
+// A stopped player leaves no pid file, and Cliamp 2.5 does not write one at all,
+// so the ordinary fallback stays: use the cliamp on PATH.
+func TestUpdateFallsBackToThePATHPlayerWhenNoneIsRunning(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.src.latest = newRelease
+
+	code := h.upgrade(config.Config{})
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	want := []string{
+		"cliamp plugins remove discord-rpc",
+		"cliamp plugins install " + release.Repository + "@" + newRelease + " --yes",
+	}
+	got := make([]string, 0, 2)
+	for _, command := range h.run.commands() {
+		if strings.Contains(command, " plugins ") {
+			got = append(got, command)
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("plugin commands = %v, want %v", got, want)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("plugin command %d = %q, want %q", index, got[index], want[index])
+		}
+	}
+}
+
+// runningPlayer reads the pid Cliamp writes beside its socket and resolves that
+// process's executable. The test's own process stands in for the player, because
+// a live pid is the only property the resolver reads.
+func TestRunningPlayerResolvesTheSocketPID(t *testing.T) {
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "cliamp.sock")
+	if err := os.WriteFile(socket+".pid", []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := runningPlayer(socket)
+	want, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("runningPlayer() = %q, want %q", got, want)
+	}
+}
+
+// A missing, malformed, or stale pid file is the ordinary stopped-player case.
+// The caller must fall back to PATH rather than run a process that is no longer
+// there or guess at one.
+func TestRunningPlayerReportsNoLivePlayer(t *testing.T) {
+	tests := []struct {
+		name string
+		pid  string
+	}{
+		{"no pid file", ""},
+		{"a pid that is not a number", "not-a-pid"},
+		{"a pid that does not exist", "999999999"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			socket := filepath.Join(dir, "cliamp.sock")
+			if test.pid != "" {
+				if err := os.WriteFile(socket+".pid", []byte(test.pid), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := runningPlayer(socket); got != "" {
+				t.Fatalf("runningPlayer() = %q, want no player", got)
+			}
+		})
+	}
+	if got := runningPlayer(""); got != "" {
+		t.Fatalf("runningPlayer(\"\") = %q, want no player", got)
 	}
 }
 
