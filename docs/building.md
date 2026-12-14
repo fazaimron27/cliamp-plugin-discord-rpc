@@ -14,9 +14,9 @@ installation, the [README](../README.md) is shorter and needs no Go toolchain.
 
 ## Build Cliamp from main
 
-The default `ipc` transport needs a Cliamp build from the official `main`
-branch: the one carrying the version 2 IPC envelope and the merged plugin
-pub/sub API.
+The default `ipc` transport needs Cliamp's retained plugin event pub/sub API.
+The daemon speaks both IPC protocol 3 and protocol 2, so a Cliamp 3 build from
+the official `main` branch and a released 2.x build both work.
 
 ```sh
 git clone --branch main --single-branch \
@@ -46,7 +46,7 @@ uses IPC.
 ## Build the daemon
 
 ```sh
-git clone --branch v1.16.3 --single-branch \
+git clone --branch v1.17.0 --single-branch \
   https://github.com/fazaimron27/cliamp-plugin-discord-rpc.git
 cd cliamp-plugin-discord-rpc
 go test ./...
