@@ -108,7 +108,7 @@ func (s *session) loop(ctx context.Context) error {
 			s.clear(ctx)
 			return nil
 		case <-s.cliampTimer.C:
-			stream, err := s.subscribe(ctx)
+			stream, protocol, err := s.subscribe(ctx)
 			if err != nil {
 				if ctx.Err() != nil {
 					s.clear(ctx)
@@ -121,7 +121,11 @@ func (s *session) loop(ctx context.Context) error {
 			}
 			s.states = stream
 			s.reconnectDelay = time.Second
-			s.logger.Printf("%s", subscription)
+			if protocol > 0 {
+				s.logger.Printf("%s over IPC v%d", subscription, protocol)
+			} else {
+				s.logger.Printf("%s", subscription)
+			}
 		case state, ok := <-s.states:
 			if !ok {
 				s.states = nil
@@ -220,11 +224,16 @@ func (s *session) dialDiscord(ctx context.Context) error {
 // Cliamp that cannot be reached at all is a failed subscribe on either one, so
 // the loop's retry covers both — the file transport fails while the directory
 // its document lives in does not exist yet.
-func (s *session) subscribe(ctx context.Context) (<-chan playback.State, error) {
+func (s *session) subscribe(ctx context.Context) (<-chan playback.State, int, error) {
 	if s.cfg.Transport == config.TransportFile {
-		return statewatch.Subscribe(ctx, s.cfg.StatePath, s.cfg.StateMaxAge)
+		states, err := statewatch.Subscribe(ctx, s.cfg.StatePath, s.cfg.StateMaxAge)
+		return states, 0, err
 	}
-	return cliampipc.Subscribe(ctx, s.cfg.CliampSocket, s.cliampLogger)
+	sub, err := cliampipc.Subscribe(ctx, s.cfg.CliampSocket, s.cliampLogger)
+	if err != nil {
+		return nil, 0, err
+	}
+	return sub.States, sub.Protocol, nil
 }
 
 // clear takes the card off Discord and leaves the loop quiet.

@@ -81,37 +81,40 @@ daemon's own release identity lives in
 `daemon/internal/version`, which the `--version` flag, the startup log, and the
 `User-Agent` Last.fm and MusicBrainz read all use.
 
-The subscription request must carry Cliamp's version 2 IPC envelope. Cliamp
-rejects an unversioned frame with a structured `invalid_version` error instead
-of interpreting it, so the daemon sends
-`{"version":2,"id":...,"method":"subscribe","topics":[...]}` and validates the
-acknowledged version and error object. See Cliamp's `docs/upgrading-ipc-v2.md`.
+The daemon negotiates the IPC envelope version. Cliamp 3 serves version 3 and
+removed version 2, while Cliamp 2.x serves version 2. A frame of the wrong
+version is refused with a structured `invalid_version` error rather than guessed
+at, so the daemon sends a version 3 subscription first and retries once in
+version 2 only when the answer carries exactly that code. Every other failure is
+reported as it arrived, because a retry would present a broken server as the
+wrong protocol. While Cliamp 2.5 is the released player and Cliamp 3 is not,
+both versions stay supported.
 
-Version 2 is mandatory rather than negotiated: an older build refuses the
-subscription instead of falling back to version 1, so the two failures a user can
-hit here name which Cliamp they are running. `invalid_version` means the
-executable predates the
-[version 2 IPC cutover](https://github.com/bjarneo/cliamp/commit/c75cdec);
-`unknown operation`, or a missing `publish`, means it predates the
-[retained plugin event pub/sub merge](https://github.com/bjarneo/cliamp/commit/f373776d).
-The `file` transport is what serves a build older than both, which is why it asks
-nothing of Cliamp beyond `cliamp.fs`.
+Version 3 moves the topics under `params` and renames `subscribe` to
+`events.subscribe`, so the daemon sends
+`{"version":3,"id":...,"method":"events.subscribe","params":{"topics":[...]}}`.
+Version 2 keeps the topics at the top level as
+`{"version":2,"id":...,"method":"subscribe","topics":[...]}`. Both replies are
+validated against the version that was negotiated, along with the reply ID and
+the error object. See Cliamp's `docs/upgrading-ipc-v3.md`.
+
+The `file` transport serves a Cliamp too old for either protocol, which is why
+it asks nothing of Cliamp beyond `cliamp.fs`.
 
 The event is retained in Cliamp memory. A daemon that starts after playback has
 begun receives the newest snapshot immediately. Retention is process-local and
 is never written to disk.
 
-Cliamp assigns a process-local event sequence and timestamp. The timestamp is
-**Unix seconds**: Cliamp publishes `time.Now().Unix()`, its own plugin docs show a
-ten-digit `time` in the sample frame, and nothing in Cliamp reads the field back —
-so the daemon is its only interpreter, and the unit is this side's assumption to
-keep rather than one it inherits. It matters because the daemon derives Discord's
-timeline from the event timestamp and the playback position: a frame that arrived
-in milliseconds would put the observation some 56,000 years ahead of the clock and
-re-anchor the progress bar on every snapshot, which is indistinguishable from the
-re-anchoring a real track change causes. Snapshots whose positions match natural
-progression preserve the timeline; a track change, resume, or position jump
-creates a new anchor.
+Cliamp assigns a process-local event sequence and timestamp. Version 2 publishes
+it as `time`, in **Unix seconds**, while version 3 publishes `time_ms`, in
+**Unix milliseconds**. The daemon converts both to the seconds its timeline
+uses. The unit matters because the daemon derives Discord's timeline from the
+event timestamp and the playback position: a millisecond count read as seconds
+would put the observation some 56,000 years ahead of the clock and re-anchor the
+progress bar on every snapshot, which is indistinguishable from the
+re-anchoring a real track change causes. Snapshots whose positions match
+natural progression preserve the timeline; a track change, resume, or position
+jump creates a new anchor.
 
 ## WebAssembly Plugin
 

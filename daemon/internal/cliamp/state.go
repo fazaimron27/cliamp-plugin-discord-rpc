@@ -5,22 +5,25 @@ package cliamp
 // one answer over a connection of its own. The daemon uses it for the artwork
 // Cliamp holds but never publishes to plugins, so nothing here is fatal: a
 // failure is the absence of artwork, and the caller treats it as one.
+//
+// Version 3 returns the state itself in result; version 2 wraps it in snapshot.
+// The same fallback as the subscription applies, so the daemon asks once in the
+// newer protocol and retries in the older one only when the server says the
+// version is unknown.
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"time"
 )
 
 // stateID identifies this request so an answer meant for a different request is
 // reported rather than read as the answer to this one.
 const stateID = "discord-rpc-state"
 
-// stateRequestFrame is the v2 frame that asks Cliamp for its runtime state.
+// stateRequestFrame is the frame that asks Cliamp for its runtime state. The
+// version decides whether the answer carries result or snapshot.
 type stateRequestFrame struct {
 	Version int    `json:"version"`
 	ID      string `json:"id"`
@@ -51,58 +54,62 @@ type Snapshot struct {
 // an empty snapshot is indistinguishable from a track the player holds no
 // artwork for.
 func State(ctx context.Context, socketPath string) (Snapshot, error) {
-	dialer := net.Dialer{Timeout: 3 * time.Second}
-	conn, err := dialer.DialContext(ctx, "unix", socketPath)
+	reply, version, err := stateAttempt(ctx, socketPath, protocolThree)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("connect to Cliamp IPC: %w", err)
-	}
-	defer conn.Close()
-
-	request, err := json.Marshal(stateRequestFrame{
-		Version: protocolVersion,
-		ID:      stateID,
-		Method:  "state.get",
-	})
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("encode Cliamp state request: %w", err)
-	}
-	request = append(request, '\n')
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := conn.Write(request); err != nil {
-		return Snapshot{}, fmt.Errorf("request Cliamp state: %w", err)
-	}
-
-	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 64*1024), 128*1024)
-	if !scanner.Scan() {
-		if err := scanner.Err(); err != nil {
-			return Snapshot{}, fmt.Errorf("read Cliamp state response: %w", err)
-		}
-		return Snapshot{}, errors.New("Cliamp closed the state request without a response")
-	}
-	var reply response
-	if err := json.Unmarshal(scanner.Bytes(), &reply); err != nil {
-		return Snapshot{}, fmt.Errorf("decode Cliamp state response: %w", err)
-	}
-	if err := reply.checkState(); err != nil {
 		return Snapshot{}, err
 	}
+	if reply.invalidVersion() {
+		reply, version, err = stateAttempt(ctx, socketPath, protocolTwo)
+		if err != nil {
+			return Snapshot{}, err
+		}
+	}
+	if err := reply.checkState(version); err != nil {
+		return Snapshot{}, err
+	}
+
+	raw := reply.Snapshot
+	if version == protocolThree {
+		raw = reply.Result
+	}
+	if len(raw) == 0 {
+		return Snapshot{}, errors.New("Cliamp state response carried no state")
+	}
 	var snapshot Snapshot
-	if err := json.Unmarshal(reply.Snapshot, &snapshot); err != nil {
-		return Snapshot{}, fmt.Errorf("decode Cliamp state snapshot: %w", err)
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		return Snapshot{}, fmt.Errorf("decode Cliamp state response: %w", err)
 	}
 	return snapshot, nil
 }
 
-// checkState validates the parts of an answer that decide whether its snapshot
-// may be read at all. The envelope is checked by the rule both callers share;
-// what is left here is the one requirement only a state answer has.
-func (r response) checkState() error {
-	if err := r.checkEnvelope(stateID, "state"); err != nil {
-		return err
+// stateAttempt sends one state request in the given protocol and reads the
+// answer on the same connection. The connection is closed before returning:
+// unlike the subscription there is nothing left to read on it.
+func stateAttempt(ctx context.Context, socketPath string, version int) (response, int, error) {
+	conn, err := dial(ctx, socketPath)
+	if err != nil {
+		return response{}, version, err
 	}
-	if len(r.Snapshot) == 0 {
-		return errors.New("Cliamp state response carried no snapshot")
+	defer conn.Close()
+
+	request := stateRequestFrame{
+		Version: version,
+		ID:      stateID,
+		Method:  "state.get",
 	}
-	return nil
+	if err := writeRequest(conn, request); err != nil {
+		return response{}, version, fmt.Errorf("request Cliamp state: %w", err)
+	}
+	reply, err := readReply(newScanner(conn))
+	if err != nil {
+		return response{}, version, fmt.Errorf("read Cliamp state response: %w", err)
+	}
+	return reply, version, nil
+}
+
+// checkState validates the parts of an answer that decide whether its state may
+// be read at all. The envelope is checked by the rule both callers share,
+// against the version that produced the answer.
+func (r response) checkState(version int) error {
+	return r.checkEnvelope(stateID, "state", version)
 }

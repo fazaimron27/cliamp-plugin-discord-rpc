@@ -73,48 +73,99 @@ func serveCliampEvent(t *testing.T, socket, pluginVersion string, release <-chan
 // publishes a card or clears the one it has.
 func serveCliampStatus(t *testing.T, socket, pluginVersion, status string, release <-chan struct{}) {
 	t.Helper()
+	serveCliampStatusProtocol(t, socket, pluginVersion, status, release, 2)
+}
+
+// serveCliampStatusProtocol serves the session in one protocol. The fake
+// answers a request in the other protocol with invalid_version, as the
+// released player does for version 3, so a version 2 session waits for the
+// daemon's fallback while a version 3 session is accepted directly.
+func serveCliampStatusProtocol(t *testing.T, socket, pluginVersion, status string, release <-chan struct{}, protocol int) {
+	t.Helper()
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			serveCliampConnection(t, conn, pluginVersion, status, release, protocol)
 		}
-		defer conn.Close()
-		scanner := bufio.NewScanner(conn)
-		if !scanner.Scan() {
-			return
-		}
-		ack, err := json.Marshal(map[string]any{"version": 2, "id": "discord-rpc-subscribe", "ok": true})
-		if err != nil {
-			return
-		}
-		if _, err := conn.Write(append(ack, '\n')); err != nil {
-			return
-		}
-		event, err := json.Marshal(map[string]any{
-			"event": cliampipc.PlaybackTopic,
-			"time":  1000,
-			"data": map[string]any{
-				"status":         status,
-				"title":          "Track",
-				"artist":         "Artist",
-				"duration":       200,
-				"position":       10,
-				"plugin_version": pluginVersion,
+	}()
+}
+
+// serveCliampConnection answers one connection: the refusal when the daemon
+// asks for the other protocol, otherwise the acknowledgment and one snapshot.
+func serveCliampConnection(t *testing.T, conn net.Conn, pluginVersion, status string, release <-chan struct{}, protocol int) {
+	defer conn.Close()
+	scanner := bufio.NewScanner(conn)
+	if !scanner.Scan() {
+		return
+	}
+	var request struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
+		return
+	}
+	if request.Version != protocol {
+		refusal, err := json.Marshal(map[string]any{
+			"version": 2,
+			"ok":      false,
+			"error": map[string]string{
+				"code":    "invalid_version",
+				"message": "unsupported protocol version",
 			},
 		})
 		if err != nil {
 			return
 		}
-		if _, err := conn.Write(append(event, '\n')); err != nil {
-			return
-		}
-		<-release
-	}()
+		_, _ = conn.Write(append(refusal, '\n'))
+		return
+	}
+
+	ack, err := json.Marshal(map[string]any{"version": protocol, "id": "discord-rpc-subscribe", "ok": true})
+	if err != nil {
+		return
+	}
+	if _, err := conn.Write(append(ack, '\n')); err != nil {
+		return
+	}
+	event := map[string]any{
+		"event": cliampipc.PlaybackTopic,
+		"data": map[string]any{
+			"status":         status,
+			"title":          "Track",
+			"artist":         "Artist",
+			"duration":       200,
+			"position":       10,
+			"plugin_version": pluginVersion,
+		},
+	}
+	if protocol == 3 {
+		event["version"] = 3
+		event["time_ms"] = 1000 * 1000
+	} else {
+		event["time"] = 1000
+	}
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		return
+	}
+	if _, err := conn.Write(append(encoded, '\n')); err != nil {
+		return
+	}
+	<-release
+}
+
+// serveCliampStatusV3 is the same session spoken in protocol 3.
+func serveCliampStatusV3(t *testing.T, socket, pluginVersion, status string, release <-chan struct{}) {
+	t.Helper()
+	serveCliampStatusProtocol(t, socket, pluginVersion, status, release, 3)
 }
 
 // A plugin on an older release line must produce exactly one warning naming
@@ -415,42 +466,62 @@ func serveCliampSession(t *testing.T, socket string) *cliampSession {
 		_ = listener.Close()
 	})
 	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		scanner := bufio.NewScanner(conn)
-		if !scanner.Scan() {
-			return
-		}
-		ack, err := json.Marshal(map[string]any{"version": 2, "id": "discord-rpc-subscribe", "ok": true})
-		if err != nil {
-			return
-		}
-		if _, err := conn.Write(append(ack, '\n')); err != nil {
-			return
-		}
 		for {
-			select {
-			case <-session.done:
+			conn, err := listener.Accept()
+			if err != nil {
 				return
-			case snapshot := <-session.snapshots:
-				event, err := json.Marshal(map[string]any{
-					"event": cliampipc.PlaybackTopic,
-					"time":  1000,
-					"data":  snapshot,
-				})
-				if err != nil {
-					return
-				}
-				if _, err := conn.Write(append(event, '\n')); err != nil {
-					return
-				}
 			}
+			serveSessionConn(conn, session)
 		}
 	}()
 	return session
+}
+
+// serveSessionConn answers one subscription attempt. A version 3 request is
+// refused the way a 2.5 player refuses it, so the daemon's fallback is the
+// connection that becomes the session. A version 2 connection streams
+// snapshots until the test ends.
+func serveSessionConn(conn net.Conn, session *cliampSession) {
+	defer conn.Close()
+	scanner := bufio.NewScanner(conn)
+	if !scanner.Scan() {
+		return
+	}
+	var request struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
+		return
+	}
+	if request.Version != 2 {
+		_, _ = conn.Write([]byte(`{"version":2,"ok":false,"error":{"code":"invalid_version","message":"unsupported protocol version"}}` + "\n"))
+		return
+	}
+	ack, err := json.Marshal(map[string]any{"version": 2, "id": "discord-rpc-subscribe", "ok": true})
+	if err != nil {
+		return
+	}
+	if _, err := conn.Write(append(ack, '\n')); err != nil {
+		return
+	}
+	for {
+		select {
+		case <-session.done:
+			return
+		case snapshot := <-session.snapshots:
+			event, err := json.Marshal(map[string]any{
+				"event": cliampipc.PlaybackTopic,
+				"time":  1000,
+				"data":  snapshot,
+			})
+			if err != nil {
+				return
+			}
+			if _, err := conn.Write(append(event, '\n')); err != nil {
+				return
+			}
+		}
+	}
 }
 
 // publish sends a snapshot to the daemon as the plugin would.
@@ -922,15 +993,32 @@ func TestNewResolverAsksThePlayerOverTheConfiguredSocket(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			scanner := bufio.NewScanner(conn)
+			if !scanner.Scan() {
+				_ = conn.Close()
+				continue
+			}
+			var request struct {
+				Version int `json:"version"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &request) != nil {
+				_ = conn.Close()
+				continue
+			}
+			if request.Version != 2 {
+				_, _ = conn.Write([]byte(`{"version":2,"ok":false,"error":{"code":"invalid_version","message":"unsupported protocol version"}}` + "\n"))
+				_ = conn.Close()
+				continue
+			}
+			_, _ = conn.Write([]byte(`{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"spotify:track:abc","album_art_url":"https://i.scdn.co/image/x"}}}` + "\n"))
+			_ = conn.Close()
 			return
 		}
-		defer conn.Close()
-		if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
-			return
-		}
-		_, _ = conn.Write([]byte(`{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"spotify:track:abc","album_art_url":"https://i.scdn.co/image/x"}}}` + "\n"))
 	}()
 
 	resolver := newResolver(config.Config{CliampSocket: socket})
