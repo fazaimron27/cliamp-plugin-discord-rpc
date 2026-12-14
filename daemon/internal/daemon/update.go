@@ -240,11 +240,22 @@ const restartWarning = "cliamp-rpcd.service was not restarted: run systemctl --u
 // A missing cliamp is not a failure of this program's own work, but it does leave
 // the pair mismatched, so it is reported with both commands and a false return
 // rather than silently skipped.
+//
+// After a successful install the running player is asked to reload its approved
+// code. Cliamp 3 keeps the loaded module in memory, so without this the file on
+// disk is the new release while the player the daemon talks to still runs the
+// old one, and --check reports a mismatch that the install was supposed to
+// remove. The reload is best effort: the new module is already written, and a
+// player that refuses to reload is a reason to say so and tell the user to
+// restart it, not a reason to call the update failed. It is skipped on the PATH
+// fallback, where no player is running and Cliamp 2.x has no reload command.
 func installPlugin(ctx context.Context, target, socketPath string, deps upgradeDeps, out io.Writer) bool {
 	command := "cliamp"
+	running := false
 	if deps.player != nil {
 		if player := deps.player(socketPath); player != "" {
 			command = player
+			running = true
 		}
 	}
 	if command == "cliamp" {
@@ -266,6 +277,11 @@ func installPlugin(ctx context.Context, target, socketPath string, deps upgradeD
 	}
 	reportLine(out, "ok", "plugin", "installed "+tag(target))
 	reportTrust(out, output)
+	if running {
+		if _, err := deps.runner.Run(ctx, "", command, "plugins", "reload", pluginName); err != nil {
+			reportLine(out, "warn", "plugin", "the running Cliamp did not reload the plugin; restart Cliamp to load "+tag(target))
+		}
+	}
 	return true
 }
 

@@ -671,6 +671,7 @@ func TestUpdateInstallsThePluginWithTheRunningPlayer(t *testing.T) {
 		"sh " + filepath.Join(h.run.dirs()[0], "install.sh") + " --version " + newRelease + " --bin-dir /home/user/.local/bin",
 		player + " plugins remove discord-rpc",
 		player + " plugins install " + release.Repository + "@" + newRelease + " --yes",
+		player + " plugins reload discord-rpc",
 		"systemctl --user try-restart cliamp-rpcd.service",
 	}
 	got := h.run.commands()
@@ -713,6 +714,39 @@ func TestUpdateFallsBackToThePATHPlayerWhenNoneIsRunning(t *testing.T) {
 		if got[index] != want[index] {
 			t.Fatalf("plugin command %d = %q, want %q", index, got[index], want[index])
 		}
+	}
+	for _, command := range h.run.commands() {
+		if strings.Contains(command, "plugins reload") {
+			t.Fatalf("the PATH fallback reloaded a player that is not running: %q", command)
+		}
+	}
+}
+
+// A reload failure is not an install failure: the new module is already on disk.
+// The running player keeping the old code is reported so the user can restart it,
+// and the update still succeeds and restarts the service.
+func TestUpdateSucceedsWhenTheRunningPlayerCannotReload(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.src.latest = newRelease
+	player := "/home/user/src/cliamp/cliamp"
+	h.deps.player = func(string) string { return player }
+	h.run.failAt = 4
+
+	code := h.upgrade(config.Config{CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "installed "+newRelease) {
+		t.Fatalf("the report lost the successful install:\n%s", h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "did not reload") {
+		t.Fatalf("the failed reload was not reported:\n%s", h.out.String())
+	}
+	got := h.run.commands()
+	if last := got[len(got)-1]; last != "systemctl --user try-restart cliamp-rpcd.service" {
+		t.Fatalf("last command = %q, want the restart", last)
 	}
 }
 
