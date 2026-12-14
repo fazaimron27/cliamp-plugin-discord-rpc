@@ -17,7 +17,10 @@ package daemon
 //
 // The installing itself is not implemented here. The target release's own
 // install.sh is fetched and run, so the download, attestation, and checksum
-// rules have one implementation rather than two that can drift.
+// rules have one implementation rather than two that can drift. The plugin half
+// is installed through the Cliamp that owns the configured socket rather than
+// through whatever cliamp PATH resolves; runningPlayer is where that choice
+// lives, because the two Cliamp lines install different plugin formats.
 
 import (
 	"bytes"
@@ -27,6 +30,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/config"
@@ -49,10 +53,16 @@ type runner interface {
 
 // upgradeDeps is everything the sequence reaches outside itself for, so a test
 // can supply all of it.
+//
+// player resolves the Cliamp that owns the configured socket. It is a dependency
+// rather than a direct read for the same reason as the rest: the plugin must be
+// installed by the player that will load it, and a test has to be able to put a
+// different answer there than the machine would.
 type upgradeDeps struct {
 	runner   runner
 	lookPath func(string) (string, error)
 	releases releaseSource
+	player   func(string) string
 	binary   string
 	binDir   string
 }
@@ -195,7 +205,15 @@ const serviceName = "cliamp-rpcd.service"
 // restartWarning is what a restart that could not be run leaves behind.
 const restartWarning = "cliamp-rpcd.service was not restarted: run systemctl --user try-restart cliamp-rpcd.service, or restart your daemon yourself"
 
-// installPlugin updates the plugin half through Cliamp.
+// installPlugin updates the plugin half through the Cliamp that owns the
+// daemon's socket.
+//
+// The player is resolved rather than assumed because PATH can name a different
+// Cliamp line than the one running: 2.x and 3 install different plugin formats
+// under the same ID, and updating the wrong one leaves the player the daemon
+// actually talks to on its old plugin. runningPlayer reads the PID Cliamp writes
+// beside the socket; when there is no running player, the PATH fallback keeps
+// the behavior this command had before.
 //
 // It is driven rather than described because one command should leave a matched
 // pair, and because the daemon half has already been replaced by the time this
@@ -222,16 +240,24 @@ const restartWarning = "cliamp-rpcd.service was not restarted: run systemctl --u
 // A missing cliamp is not a failure of this program's own work, but it does leave
 // the pair mismatched, so it is reported with both commands and a false return
 // rather than silently skipped.
-func installPlugin(ctx context.Context, target string, deps upgradeDeps, out io.Writer) bool {
-	if _, err := deps.lookPath("cliamp"); err != nil {
-		reportLine(out, "fail", "plugin", "cliamp is not on PATH")
-		fmt.Fprintf(out,
-			"Run: cliamp plugins remove discord-rpc (harmless if it is not installed), then cliamp plugins install %s@%s\n",
-			release.Repository, tag(target))
-		return false
+func installPlugin(ctx context.Context, target, socketPath string, deps upgradeDeps, out io.Writer) bool {
+	command := "cliamp"
+	if deps.player != nil {
+		if player := deps.player(socketPath); player != "" {
+			command = player
+		}
 	}
-	_, _ = deps.runner.Run(ctx, "", "cliamp", "plugins", "remove", pluginName)
-	output, err := deps.runner.Run(ctx, "", "cliamp", "plugins", "install", release.Repository+"@"+tag(target), "--yes")
+	if command == "cliamp" {
+		if _, err := deps.lookPath("cliamp"); err != nil {
+			reportLine(out, "fail", "plugin", "cliamp is not on PATH")
+			fmt.Fprintf(out,
+				"Run: cliamp plugins remove discord-rpc (harmless if it is not installed), then cliamp plugins install %s@%s\n",
+				release.Repository, tag(target))
+			return false
+		}
+	}
+	_, _ = deps.runner.Run(ctx, "", command, "plugins", "remove", pluginName)
+	output, err := deps.runner.Run(ctx, "", command, "plugins", "install", release.Repository+"@"+tag(target), "--yes")
 	if err != nil {
 		replay(out, output)
 		reportLine(out, "fail", "plugin", fmt.Sprintf("the install failed: %v", err))
@@ -355,7 +381,7 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 	if code := installRelease(ctx, target, binDir, deps, out); code != 0 {
 		return code
 	}
-	pluginInstalled := installPlugin(ctx, target, deps, out)
+	pluginInstalled := installPlugin(ctx, target, cfg.CliampSocket, deps, out)
 	if pluginInstalled {
 		restart(ctx, deps, out)
 	}
@@ -429,9 +455,43 @@ func newUpgradeDeps() upgradeDeps {
 		runner:   execRunner{},
 		lookPath: exec.LookPath,
 		releases: release.New(),
+		player:   runningPlayer,
 		binary:   executablePath(),
 		binDir:   os.Getenv("CLIAMP_RPC_BIN_DIR"),
 	}
+}
+
+// runningPlayer returns the executable of the Cliamp that owns socketPath, or
+// an empty string when no player is running.
+//
+// Cliamp writes the owning process's PID beside its socket, so that file is the
+// one link from the socket the daemon uses to the binary that loads plugins.
+// PATH does not answer the question: a machine can run a Cliamp 3 build from a
+// checkout while the released 2.x binary is still first on PATH, and the two
+// lines install different plugin formats. Resolving the PID's executable here is
+// what makes the plugin half land on the player the daemon is talking to.
+//
+// Everything that can go wrong means "no running player": a missing or malformed
+// pid file, a process that has exited, or a socket path with no adjacent file.
+// The caller falls back to PATH for those, which is the ordinary case for a
+// stopped player and for Cliamp 2.x, which writes no pid file.
+func runningPlayer(socketPath string) string {
+	if socketPath == "" {
+		return ""
+	}
+	pidBytes, err := os.ReadFile(socketPath + ".pid")
+	if err != nil {
+		return ""
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+	if err != nil || pid <= 0 {
+		return ""
+	}
+	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return ""
+	}
+	return exe
 }
 
 // Update installs the newest release, or the tag the user named, and returns the

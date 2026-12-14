@@ -289,7 +289,8 @@ cliamp-plugin-discord-rpc/
   presence update. It also owns the `--check` diagnostic, which probes the same
   transports in isolation and reports them without starting the run loop, and the
   `--update` command, which installs a release by running that release's own
-  installer rather than by carrying one of its own.
+  installer rather than by carrying one of its own, and drives the plugin half
+  through the Cliamp that owns the socket rather than through `PATH`.
 - `daemon/internal/style` holds this repository's comment convention, the one
   written for contributors in `docs/comments.md`. It has no API on purpose: a
   convention belongs to no single package, so this one exists to give the guard
