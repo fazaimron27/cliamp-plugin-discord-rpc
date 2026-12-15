@@ -104,7 +104,7 @@ not the file that reads it.
 ```sh
 # only if a WebAssembly copy is already installed
 cliamp plugins remove discord-rpc
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.17.3
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.18.0
 ```
 
 Cliamp 3 does not list or remove the old Lua file, because its plugin directory
@@ -144,14 +144,14 @@ key adds exact pages and its own images.
 ## Install from release
 
 This path installs the plugin through Cliamp and downloads the published
-`v1.17.3` daemon. Go is not required. To build from source instead, see
+`v1.18.0` daemon. Go is not required. To build from source instead, see
 [Building from source](docs/building.md).
 
 ### Install the plugin
 
 ```sh
 # A Cliamp 3 build reads the WebAssembly file; Cliamp 2.x reads the Lua file
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.17.3
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.18.0
 ```
 
 The tag carries both files, so the same command installs the WebAssembly plugin
@@ -173,13 +173,13 @@ shown by Cliamp before approving it. Restart Cliamp after installation.
 ### Install the daemon
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.17.3/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.18.0/install.sh | sh
 ```
 
 This command downloads code and executes it. To review the installer first:
 
 ```sh
-curl -fsSL -o install.sh https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.17.3/install.sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.18.0/install.sh
 less install.sh
 sh install.sh
 rm install.sh
@@ -189,7 +189,7 @@ The installer:
 
 - Detects `amd64` or `arm64`.
 - Downloads the matching archive from the
-  [v1.17.3 release](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/tag/v1.17.3).
+  [v1.18.0 release](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/tag/v1.18.0).
 - Verifies the archive's GitHub Actions provenance attestation, bound to this repository's release workflow.
 - Verifies the archive against the published SHA-256 checksum.
 - Installs `cliamp-rpcd` to `~/.local/bin`.
@@ -211,7 +211,7 @@ first and pass options to it. Run `sh install.sh --help` for details.
 To remove only the daemon and service, run the uninstaller:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.17.3/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.18.0/uninstall.sh | sh
 ```
 
 To review the uninstaller first, download it with `curl -fsSL -o uninstall.sh`,
@@ -237,7 +237,7 @@ A successful startup looks like this:
 
 ```text
 $ cliamp-rpcd
-2026/08/14 15:29:59 starting cliamp-rpcd 1.17.3 (Cliamp IPC: /home/user/.config/cliamp/cliamp.sock)
+2026/08/14 15:29:59 starting cliamp-rpcd 1.18.0 (Cliamp IPC: /home/user/.config/cliamp/cliamp.sock)
 2026/08/14 15:30:14 subscribed to Cliamp playback events over IPC v2
 2026/08/14 15:30:18 connected to Discord at /run/user/1000/discord-ipc-0
 ```
@@ -279,7 +279,7 @@ reference:
 
   ```sh
   cliamp plugins remove discord-rpc
-  cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.17.3
+  cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v1.18.0
   ```
 
 - **The daemon is behind.** This is the usual state when you build the daemon
@@ -288,7 +288,7 @@ reference:
   then restart it:
 
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.17.3/install.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v1.18.0/install.sh | sh
   ```
 
 Only the major and minor components are compared, so a patch difference stays
@@ -510,7 +510,7 @@ cliamp plugins call discord-rpc check
 snapshot could be published, the last successful publish, and the last error:
 
 ```text
-plugin        1.17.3
+plugin        1.18.0
 transport     ipc
 status        playing
 publishable   yes
@@ -572,7 +572,7 @@ it installs before it starts:
 
 ```sh
 cliamp-rpcd --update           # the newest release
-cliamp-rpcd --update v1.17.3   # a version you name, including a reinstall
+cliamp-rpcd --update v1.18.0   # a version you name, including a reinstall
 ```
 
 `cliamp-rpcd --upgrade` installs the daemon half only. It is the same download,
@@ -580,7 +580,7 @@ verification, and restart, without the plugin step:
 
 ```sh
 cliamp-rpcd --upgrade          # the newest daemon release
-cliamp-rpcd --upgrade v1.17.3  # a version you name
+cliamp-rpcd --upgrade v1.18.0  # a version you name
 ```
 
 The command is split because the two halves need different things: the daemon
@@ -600,7 +600,7 @@ It installs forward only. Nothing keeps the binary being replaced, so a tag olde
 than the running release is refused rather than installed, and there is no command
 that goes back: an older release is only reachable from GitHub, by hand.
 
-`--update` installs the plugin at the tag it names. The `v1.17.3` tag carries
+`--update` installs the plugin at the tag it names. The `v1.18.0` tag carries
 `discord-rpc.wasm`, so a reinstall of that tag also fetches the WebAssembly
 plugin on a Cliamp 3 build.
 
@@ -682,11 +682,11 @@ what it found:
 ```
 
 ```text
-cliamp-rpcd 1.17.3
+cliamp-rpcd 1.18.0
 
 transport ok    ipc, from the default
 cliamp    ok    subscribed to plugin.discord-rpc.playback at /home/user/.config/cliamp/cliamp.sock over IPC v2
-plugin    ok    plugin v1.17.3 matches daemon v1.17.3
+plugin    ok    plugin v1.18.0 matches daemon v1.18.0
 discord   fail  Discord IPC unavailable: dial unix /run/user/1000/discord-ipc-0: connect: no such file or directory
 last.fm   ok    the API key was accepted
 config    ok    /home/user/.config/cliamp/config.toml
