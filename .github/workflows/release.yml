@@ -67,7 +67,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes shellcheck
-          shellcheck -s sh install.sh uninstall.sh
+          shellcheck -s sh install.sh uninstall.sh test/install_test.sh
 
       - name: Run tests
         run: go test -race ./...
@@ -104,6 +104,40 @@ jobs:
           done
           cd dist
           sha256sum ./*.tar.gz > checksums.txt
+
+      # The archive is what a user runs, and the installer inside it is the file
+      # most likely to be broken in a way the build step cannot see: a shell error
+      # only shows when the script runs, and the staging directory is not the
+      # tarball. Extract the amd64 archive, install from it into a temporary
+      # prefix through a stub systemctl, and run the installed binary, so a
+      # broken archive fails before publish.
+      #
+      # arm64 is built but not run here: this job is amd64. The stub keeps the
+      # runner's missing user manager from turning a smoke test into a failure
+      # about the environment.
+      - name: Smoke-test the release archive
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          package="cliamp-plugin-discord-rpc_${GITHUB_REF_NAME}_linux_amd64"
+          tar -xzf "dist/${package}.tar.gz" -C "$tmp"
+          mkdir -p "$tmp/bin" "$tmp/home"
+          cat >"$tmp/bin/systemctl" <<'STUB'
+          #!/bin/sh
+          exit 0
+          STUB
+          chmod +x "$tmp/bin/systemctl"
+          HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
+            sh "$tmp/${package}/install.sh" \
+              --version "${GITHUB_REF_NAME}" \
+              --bin-dir "$tmp/prefix/bin" \
+              --service-dir "$tmp/prefix/systemd"
+          installed=$("$tmp/prefix/bin/cliamp-rpcd" --version)
+          if [ "v${installed}" != "${GITHUB_REF_NAME}" ]; then
+            printf 'installed binary reports %s, want %s\n' "${installed}" "${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

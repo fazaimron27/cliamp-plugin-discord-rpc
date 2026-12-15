@@ -151,6 +151,8 @@ cliamp-plugin-discord-rpc/
 ├── discord-rpc.wasm
 ├── install.sh
 ├── uninstall.sh
+├── test/
+│   └── install_test.sh
 ├── cliamp-rpcd.service
 └── go.mod
 ```
