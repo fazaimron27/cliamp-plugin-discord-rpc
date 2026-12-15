@@ -223,9 +223,10 @@ one exception; two earlier releases predate it.
 Two later releases are worth keeping as positive examples. 1.13.0 shipped the
 WebAssembly port as a minor, because it added a file and left the payload
 alone. 2.1.0 added Windows support the same way: a new archive and installer,
-with the plugin and daemon payload unchanged. The release that added SoundCloud
-covers changed the plugin only in its pin, which is the shared-number rule
-working as intended.
+with the plugin and daemon payload unchanged. 2.2.0 did the same for macOS,
+adding a launchd agent and its archives without touching the pairing contract.
+The release that added SoundCloud covers changed the plugin only in its pin,
+which is the shared-number rule working as intended.
 
 The table records the deviations; it does not schedule a retag. A rule that
 cannot explain its own history is a rule someone will argue with, and one that
