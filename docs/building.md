@@ -6,42 +6,32 @@ installation, the [README](../README.md) is shorter and needs no Go toolchain.
 
 ## Requirements
 
-- Git and Go 1.26.5 or newer to build Cliamp from its official `main` branch.
+- Git and Go 1.26.12 or newer to build Cliamp from a release tag.
 - Go 1.26 or newer to build the WebAssembly plugin.
 - Go 1.25 or newer to build the daemon.
-- A Cliamp 3 build on `PATH` for `plugins build`, `plugins check`, and
-  `plugins test`; Cliamp 3 is the next major release and is not out yet.
+- Cliamp 3 on `PATH` for `plugins build`, `plugins check`, and
+  `plugins test`.
 
-## Build Cliamp from main
+## Build Cliamp from a release tag
 
-The default `ipc` transport needs Cliamp's retained plugin event pub/sub API.
-The daemon speaks both IPC protocol 3 and protocol 2, so a Cliamp 3 build from
-the official `main` branch and a released 2.x build both work.
+2.0 needs Cliamp 3: WebAssembly plugins, the retained plugin event pub/sub API,
+and IPC protocol 3 all arrived together. Build the newest v3 release tag rather
+than `main`, so the player you test against is a release.
 
 ```sh
-git clone --branch main --single-branch \
-  https://github.com/bjarneo/cliamp.git cliamp-main
-cd cliamp-main
+git clone --branch v3.0.0 --single-branch https://github.com/bjarneo/cliamp.git cliamp-v3
+cd cliamp-v3
 go build -o cliamp .
 install -Dm755 ./cliamp ~/.local/bin/cliamp
 cd ..
 ```
 
-`main` is Cliamp 3, the next major release, which loads WebAssembly plugins. It
-is not released yet. The current 2.x line loads the Lua plugin and is covered by
-the README's [Compatibility](../README.md#compatibility) section.
-
 Close any running Cliamp process before replacing its executable, then start it
 again after installing and trusting the plugin.
 
 Confirm that your shell resolves the new binary with `command -v cliamp`. If it
-still finds an older `cliamp`, that binary is what the daemon will talk to.
-
-A Cliamp v1 build without the pub/sub API can still run the Lua plugin, over the
-`file` transport; the README's
-[Choose the playback transport](../README.md#choose-the-playback-transport)
-covers that setting. The WebAssembly plugin needs a Cliamp 3 build and always
-uses IPC.
+still finds an older `cliamp`, that binary is what the daemon will talk to, and
+`cliamp-rpcd --preflight` will say so.
 
 ## Build the daemon
 
@@ -76,23 +66,17 @@ users install; the copy under `plugin/` is build output and is ignored by Git.
 Commit the root file with the source so `cliamp plugins install
 fazaimron27/cliamp-plugin-discord-rpc` can fetch it.
 
-The port keeps the Lua plugin because Cliamp 2.x still loads it.
-`discord-rpc.lua` and `plugin/` produce the same snapshot; change both when the
-payload or the announcement changes.
+The artifact carries the same version as the daemon. When `plugin/plugin.json`
+or `plugin/snapshot.go` changes, rebuild and commit the root file in the same
+change; a daemon test reads the embedded manifest and fails when it drifts.
 
 ## Install the source checkout
 
-On a Cliamp 3 build, install the WebAssembly file:
+Install the WebAssembly file through Cliamp, which prints the declared
+permissions and asks for approval:
 
 ```sh
 install -Dm644 ./discord-rpc.wasm ~/.config/cliamp/plugins/discord-rpc.wasm
-cliamp plugins trust discord-rpc
-```
-
-On Cliamp 2.x, install the Lua file instead:
-
-```sh
-install -Dm644 ./discord-rpc.lua ~/.config/cliamp/plugins/discord-rpc.lua
 cliamp plugins trust discord-rpc
 ```
 
@@ -106,8 +90,7 @@ systemctl --user daemon-reload
 
 Restart Cliamp after installing the plugin. When you rebuild or edit the plugin
 later, approve its new hash again with `cliamp plugins trust discord-rpc`, then
-restart Cliamp. On a Cliamp 3 build, `cliamp plugins reload discord-rpc`
-replaces the code in a running player after the new file is approved.
+run `cliamp plugins reload discord-rpc` to replace the code in a running player.
 
 To remove a source deployment, run the repository's uninstaller from the same
 checkout or specify the matching custom directories:
@@ -121,16 +104,8 @@ checkout or specify the matching custom directories:
 `go test ./...` runs the daemon suite. Three things about it are worth knowing
 before you trust a green run:
 
-- The Lua contract tests need `luajit` and **skip without it**, so a local
-  `go test ./...` can pass with the Lua half unrun. `CLIAMP_REQUIRE_LUA=1`
-  turns that skip into a failure:
-
-  ```sh
-  CLIAMP_REQUIRE_LUA=1 go test -race ./...
-  ```
-
 - The WebAssembly plugin is a separate module, so the daemon's `./...` does not
-  reach it. Run its snapshot and manifest tests directly:
+  reach it. Run its snapshot, diagnostics, and manifest tests directly:
 
   ```sh
   cd plugin
@@ -138,33 +113,45 @@ before you trust a green run:
   go vet ./...
   ```
 
+- The installer has its own harness. It builds the daemon into a staging
+  directory, replaces `cliamp` and `systemctl` with recording stubs, and asserts
+  the flags and the preflight gate without a player or a service manager:
+
+  ```sh
+  sh test/install_test.sh
+  ```
+
 - The tests are laid out by one rule, and which package a test is written as is
   the whole of it: every test sits beside the package it tests, and the external
-  test package reaches only the exported surface. [Architecture](architecture.md#testing)
-  states the rule and what the Lua harness enforces.
+  test package reaches only the exported surface.
+  [Architecture](architecture.md#testing) states the rule.
 
 CI runs the same things you would: `test -z "$(gofmt -l .)"`,
-`shellcheck -s sh install.sh uninstall.sh`, `luacheck discord-rpc.lua`,
-`go vet ./...`, `go build ./daemon/cmd/cliamp-rpcd`, and `go test -race ./...`
-with `CLIAMP_REQUIRE_LUA=1` set, plus the plugin module's tests and a
-`GOOS=wasip1` build. `luajit` and `luacheck` are not on every machine, so
-install them before a local run means as much as CI's.
+`shellcheck -s sh install.sh uninstall.sh test/install_test.sh`,
+`go vet ./...`, `go build ./daemon/cmd/cliamp-rpcd`, `go test -race ./...`, the
+plugin module's tests and a `GOOS=wasip1` build, and the installer harness. The
+release workflow adds a smoke step that installs from the packed archive into a
+temporary prefix and runs `--version`, so a broken archive fails before publish.
 
 ## Release pins
 
-The release version is written into more than one file — the Lua plugin's
-`VERSION`, the WebAssembly plugin's `pluginVersion` and `plugin.json`,
-`install.sh` twice, the README, the release workflow, and this document.
-`daemon/internal/version/release_test.go` reads them and fails when one
-disagrees with `version.Number`, because a stale pin in `install.sh` ships an
-archive whose bundled installer downloads the previous daemon. It scans the two
-documentation files by name, so a version pinned in a *new* file needs adding to
-that list, or it is a pin nothing checks.
+The release version is written into more than one file — `version.Number` in
+`daemon/internal/version`, the WebAssembly plugin's `pluginVersion` and
+`plugin.json`, `install.sh` twice, the README, this document, and the release
+workflow. `daemon/internal/version/release_test.go` reads them and fails when
+one disagrees with `version.Number`, because a stale pin in `install.sh` ships
+an archive whose bundled installer downloads the previous daemon. It scans the
+two documentation files by name, so a version pinned in a *new* file needs
+adding to that list, or it is a pin nothing checks. The migration guide is the
+deliberate exception: it names the old and new releases it moves between, so it
+is kept current by review instead. There is no Lua pin to move any more.
 
 The committed `discord-rpc.wasm` carries the same manifest. A daemon test reads
 its embedded `cliamp` custom section and fails when the artifact's ID, version,
 events, or permissions drift from the source. Rebuild and recopy the artifact
-whenever `plugin/plugin.json` changes.
+whenever `plugin/plugin.json` changes, and at the tag: `cliamp plugins install`
+fetches the wasm from `raw.githubusercontent.com` at that tag, so the committed
+file is what users download.
 
 Which number moves for which change, and how a release is cut, is the
 [release contract](releasing.md). This section only says where the number is

@@ -25,9 +25,9 @@ Cliamp 3: discord-rpc.wasm
 ```
 
 The root-level `discord-rpc.wasm` is the entrypoint a Cliamp 3 build installs
-from this repository. The retained plugin event pub/sub API it publishes to was
-merged into Cliamp's official `main` branch in
-[`f373776d`](https://github.com/bjarneo/cliamp/commit/f373776d).
+from this repository. Cliamp 3 is the first release to load WebAssembly plugins
+and serve this pub/sub API, so the daemon's subscription works against a
+released player rather than a development branch.
 
 ## Pub/Sub Contract
 
@@ -65,14 +65,14 @@ daemon appends the remedy, because only it knows it is running. The daemon's own
 release identity lives in `daemon/internal/version`, which the `--version` flag,
 the startup log, and the `User-Agent` Last.fm and MusicBrainz read all use.
 
-The daemon speaks IPC protocol 3. A server that answers with a structured
+The daemon speaks IPC protocol 3 only. A server that answers with a structured
 `invalid_version` error is a player this release cannot pair with, so the
-daemon reports the line to install rather than retrying in an older protocol.
-Every other failure is reported as it arrived. Version 3 moves the topics under
-`params` and renames `subscribe` to `events.subscribe`, so the daemon sends
+daemon reports the line to install rather than retrying in an older protocol:
+2.0 removed the protocol 2 fallback along with the Lua plugin it existed for.
+Every other failure is reported as it arrived. Protocol 3 sends the topics
+under `params` and names the method `events.subscribe`, so the daemon sends
 `{"version":3,"id":...,"method":"events.subscribe","params":{"topics":[...]}}`.
 Replies are validated against the version, the reply ID, and the error object.
-See Cliamp's `docs/upgrading-ipc-v3.md`.
 
 The event is retained in Cliamp memory. A daemon that starts after playback has
 begun receives the newest snapshot immediately. Retention is process-local and

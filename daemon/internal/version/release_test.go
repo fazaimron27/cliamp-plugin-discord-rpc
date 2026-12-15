@@ -31,6 +31,19 @@ func repoFile(t *testing.T, name string) string {
 	return string(data)
 }
 
+// lineAt returns the line containing offset, including its newline when it has
+// one. The documentation scan reads the line to tell this project's pins from
+// another project's: the version alone cannot say whose release it names, and
+// the repository the line mentions can.
+func lineAt(source string, offset int) string {
+	start := strings.LastIndex(source[:offset], "\n") + 1
+	end := strings.Index(source[offset:], "\n")
+	if end < 0 {
+		return source[start:]
+	}
+	return source[start : offset+end]
+}
+
 // TestReleasePinsAgreeWithVersionConstant guards against a missed version bump.
 // install.sh is copied into every release archive, so a stale default there
 // ships an archive whose bundled installer downloads the previous daemon: a
@@ -54,6 +67,13 @@ func repoFile(t *testing.T, name string) string {
 // therefore scanned, with two shapes exempted: a match inside a v-prefixed
 // version, which the prefixed pass already covered, and a Go version, which
 // names the toolchain a contributor needs rather than this project's release.
+//
+// A version on a line that names the upstream Cliamp repository is exempt for
+// the same reason action pins are exempt in release.yml: it is another
+// project's release, and the line carrying it can only be the clone pin in the
+// build recipe. The exemption is that narrow on purpose. A line naming this
+// repository still has its versions checked, so a stale install command cannot
+// hide behind the word Cliamp.
 //
 // The README also quotes the diagnostic's report, and a quote that no longer
 // matches what the command prints is documentation gone stale in silence — the
@@ -123,10 +143,11 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 
 			for _, loc := range regexp.MustCompile(`v[0-9]+\.[0-9]+\.[0-9]+`).FindAllStringIndex(source, -1) {
 				found := source[loc[0]:loc[1]]
-				if !allowed[found] {
-					line := 1 + strings.Count(source[:loc[0]], "\n")
-					t.Errorf("%s:%d pins %s, which is not the current release", name, line, found)
+				if allowed[found] || strings.Contains(lineAt(source, loc[0]), "cliamp.git") {
+					continue
 				}
+				line := 1 + strings.Count(source[:loc[0]], "\n")
+				t.Errorf("%s:%d pins %s, which is not the current release", name, line, found)
 			}
 
 			bare := regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)

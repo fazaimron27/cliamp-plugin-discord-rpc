@@ -3,9 +3,8 @@
 This repository writes comments in one voice, and this document is that voice
 written down. It exists because nothing else could: `gofmt` guarantees layout
 and never rewrites a comment, while every other step in CI — `shellcheck`,
-`luacheck`, `go vet`, `go test` — reads code. With no written rule the last
-author decides, and the result is a file that reads one way at the top and
-another further down.
+`go vet`, `go test` — reads code. With no written rule the last author decides,
+and the result is a file that reads one way at the top and another further down.
 
 The convention is enforced by `daemon/internal/style`, a guard test that parses
 every Go file under `daemon/` and fails naming the file and line that broke a
@@ -21,8 +20,11 @@ directly below the `package` clause:
 package config
 
 // This file is the configuration surface: it names the settings the daemon runs
-// on, reads them from flags, environment variables, and Cliamp's config.toml,
-// and records which of those a transport value came from.
+// on and reads them from flags, environment variables, and Cliamp's config.toml.
+//
+// Two keys in that file belonged to the Lua plugin 2.0 removed: `transport` and
+// `state_path`. They are still read, but only so the daemon can say they are
+// ignored and name them for removal.
 ```
 
 The comment goes below the clause rather than above it, and the placement is
@@ -59,10 +61,11 @@ along with the signature.
 func Subscribe(ctx context.Context, socketPath string) (<-chan playback.State, error) {
 ```
 
-**Into the file's purpose comment**, when the reasoning is an invariant the whole
-file depends on — an ordering two functions must not break, a state machine they
-share, the reason a setting is absent. A file-wide invariant is not about any
-single line, and the header is the only place left that is not inside a body.
+**Into the file's purpose comment**, when the reasoning is an invariant the
+whole file depends on — an ordering two functions must not break, a state
+machine they share, the reason a setting is absent. A file-wide invariant is not
+about any single line, and the header is the only place left that is not inside
+a body.
 
 The tradeoff is worth naming: an invariant in the header sits further from the
 code it governs than it used to, so someone changing one function may not look
@@ -152,27 +155,27 @@ These are stated so a reviewer can hold the line the guard cannot:
   fragment legitimately has no period, and telling those apart from an
   unfinished sentence means reading the comment.
 - **Comment density.** Density varies legitimately and should. A file that owns
-  a subtlety — the liveness rules for the state document, the timeline anchor —
-  carries more explanation than one that translates a payload, and flattening
-  that difference would cost exactly the reasoning worth keeping.
+  a subtlety — the liveness rules for the event subscription, the timeline
+  anchor — carries more explanation than one that translates a payload, and
+  flattening that difference would cost exactly the reasoning worth keeping.
 
 ## Scope
 
 The guard covers the Go files under `daemon/`. Everything else follows the same
-convention by review, and nothing enforces it: there is no Lua parser in the
-toolchain, and `luacheck` and `shellcheck` lint code rather than prose.
+convention by review, and nothing enforces it: `shellcheck` and the WebAssembly
+SDK's own checks lint code rather than prose.
 
-- **Lua** — the shipped plugin and the fixtures under `testdata/` — carries its
-  purpose comment at the top of the file and takes no comment inside a function
-  body, exactly as Go does.
+- **Go under `plugin/`** follows the same rule by review. The guard's scanner is
+  built for the daemon's tree, and the plugin is a separate module, so its
+  comments are written to match this document rather than checked by it.
 - **Shell** puts the purpose comment on the line below the shebang and takes no
   comment inside a function body. A `# shellcheck` directive is not a comment in
   this sense — it is an instruction to the linter — so it stays on the line it
   governs.
 - **Workflows and the systemd unit** open with a purpose comment too. Their
   step-level comments stay where they are, because a comment above a step
-  documents that step the way a doc comment documents a declaration, and there is
-  no function body for one to sit inside.
+  documents that step the way a doc comment documents a declaration, and there
+  is no function body for one to sit inside.
 
 Run the guard on its own with:
 
