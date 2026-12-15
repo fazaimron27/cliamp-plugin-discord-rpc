@@ -223,18 +223,17 @@ func TestWatchReleasesReturnsWhenTheContextIsCancelled(t *testing.T) {
 // Both consumers of this sentence — the journal line and the --check report —
 // print it verbatim, so it is asserted here rather than only through them.
 //
-// It used to name two commands, one per half. It now names the one command that
-// installs both, and the transition is safe for a reason worth keeping in mind
-// when reading it: the sentence is printed by the running daemon, and a daemon
-// old enough to print the old sentence is a daemon with no --update to name.
-func TestNewerReleaseWarningNamesTheUpdateCommand(t *testing.T) {
+// It names the daemon's command, because 2.0 splits the halves: the plugin line
+// of --check names --update for the plugin half, and a sentence that named both
+// flags here would duplicate that job under the wrong probe.
+func TestNewerReleaseWarningNamesTheDaemonCommand(t *testing.T) {
 	newRelease := "v" + newerLine(t)
 	warning := newerReleaseWarning(newRelease)
 
 	for _, want := range []string{
 		newRelease,
 		"v" + version.Number,
-		"cliamp-rpcd --upgrade --update",
+		"cliamp-rpcd --upgrade",
 	} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("warning omits %q:\n%s", want, warning)

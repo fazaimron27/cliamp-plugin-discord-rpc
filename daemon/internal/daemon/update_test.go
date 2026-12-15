@@ -208,7 +208,7 @@ func TestUpdateReportsEachStepOnOneLine(t *testing.T) {
 	h := newHarness()
 	h.src.latest = newRelease
 
-	if code := h.upgrade(config.Config{ShowUpdate: true}); code != 0 {
+	if code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true}); code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
 	}
 	for _, want := range []struct {
@@ -248,7 +248,7 @@ Installed discord-rpc → /home/user/.config/cliamp/plugins/discord-rpc
 	h.src.latest = newRelease
 	h.run.output = []byte(installOutput)
 
-	if code := h.upgrade(config.Config{ShowUpdate: true}); code != 0 {
+	if code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true}); code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
 	}
 	step, ok := lineFor(h.out.String(), "plugin")
@@ -289,7 +289,7 @@ func TestUpdateReplaysTheOutputOfAFailedCommand(t *testing.T) {
 	h.run.output = []byte("curl: (7) Failed to connect to github.com port 443\n")
 	h.run.failAt = 1
 
-	if code := h.upgrade(config.Config{ShowUpdate: true}); code == 0 {
+	if code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true}); code == 0 {
 		t.Fatalf("exit code = 0 after a failed install:\n%s", h.out.String())
 	}
 	if !strings.Contains(h.out.String(), "curl: (7) Failed to connect to github.com port 443") {
@@ -310,7 +310,7 @@ func TestUpdateKeepsAReplayedFailureOnItsOwnLine(t *testing.T) {
 	h.run.output = []byte("  % Total    % Received % Xferd")
 	h.run.failAt = 1
 
-	if code := h.upgrade(config.Config{ShowUpdate: true}); code == 0 {
+	if code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true}); code == 0 {
 		t.Fatalf("exit code = 0 after a failed install:\n%s", h.out.String())
 	}
 	if !strings.Contains(h.out.String(), "Xferd\n") {
@@ -326,7 +326,7 @@ func TestUpdateDropsTheOutputOfASuccessfulCommand(t *testing.T) {
 	h.src.latest = "v" + newerLine(t)
 	h.run.output = []byte("  % Total    % Received % Xferd  Average Speed   Time\n100   5568  100   5568    0     0  12687      0\n")
 
-	if code := h.upgrade(config.Config{ShowUpdate: true}); code != 0 {
+	if code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true}); code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
 	}
 	if strings.Contains(h.out.String(), "Xferd") {
@@ -344,7 +344,7 @@ func TestUpdateInstallsTheDaemonHalf(t *testing.T) {
 	h.deps.binDir = "/home/user/.local/bin"
 	h.src.latest = newRelease
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -372,7 +372,7 @@ func TestUpdateInstallsIntoTheRunningBinarysDirectory(t *testing.T) {
 	h := newHarness()
 	h.src.latest = newRelease
 
-	h.upgrade(config.Config{ShowUpdate: true})
+	h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	want := "sh " + filepath.Join(h.run.dirs()[0], "install.sh") + " --version " + newRelease + " --bin-dir /home/user/.local/bin"
 	if got := h.run.commands(); got[0] != want {
@@ -388,7 +388,7 @@ func TestUpdateHonorsTheBinDirOverride(t *testing.T) {
 	h.setBinDir("/opt/cliamp/bin")
 	h.src.latest = newRelease
 
-	h.upgrade(config.Config{ShowUpdate: true})
+	h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	want := "sh " + filepath.Join(h.run.dirs()[0], "install.sh") + " --version " + newRelease + " --bin-dir /opt/cliamp/bin"
 	if got := h.run.commands(); got[0] != want {
@@ -399,11 +399,11 @@ func TestUpdateHonorsTheBinDirOverride(t *testing.T) {
 // The common case rather than an edge one: version.Number is the last released
 // version, so every build off main between releases takes this path. Nothing is
 // fetched and nothing is installed.
-func TestUpdateDoesNothingWhenThisIsAlreadyTheNewestRelease(t *testing.T) {
+func TestUpgradeDoesNothingWhenThisIsAlreadyTheNewestRelease(t *testing.T) {
 	h := newHarness()
 	h.src.latest = "v" + version.Number
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -422,11 +422,11 @@ func TestUpdateDoesNothingWhenThisIsAlreadyTheNewestRelease(t *testing.T) {
 // refusal an older explicit tag gets: the user asked for no particular release,
 // so there is no request to refuse, and a machine ahead of the release list has
 // nothing to do.
-func TestUpdateDoesNothingWhenTheNewestReleaseIsOlderThanThisOne(t *testing.T) {
+func TestUpgradeDoesNothingWhenTheNewestReleaseIsOlderThanThisOne(t *testing.T) {
 	h := newHarness()
 	h.src.latest = "v1.10.1"
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -451,7 +451,7 @@ func TestUpdateObeysAnExplicitTagWithoutAsking(t *testing.T) {
 			h := newHarness()
 			h.src.latest = "v9.9.9"
 
-			code := h.upgrade(config.Config{ShowUpdate: true, ReleaseTag: given})
+			code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, ReleaseTag: given})
 
 			if code != 0 {
 				t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -475,7 +475,7 @@ func TestUpdateReinstallsTheRunningRelease(t *testing.T) {
 	h := newHarness()
 	h.src.latest = "v9.9.9"
 
-	code := h.upgrade(config.Config{ShowUpdate: true, ReleaseTag: "v" + version.Number})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, ReleaseTag: "v" + version.Number})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -495,7 +495,7 @@ func TestUpdateRefusesAnExplicitTagOlderThanTheRunningRelease(t *testing.T) {
 	h := newHarness()
 	h.deps.lookPath = lookPathWithout("gh")
 
-	code := h.upgrade(config.Config{ShowUpdate: true, ReleaseTag: "v1.10.1"})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, ReleaseTag: "v1.10.1"})
 
 	if code == 0 {
 		t.Fatalf("exit code = 0 for a tag older than the running release:\n%s", h.out.String())
@@ -519,7 +519,7 @@ func TestUpdateRefusesATagThatIsNotARelease(t *testing.T) {
 	h := newHarness()
 	h.deps.lookPath = lookPathWithout("gh")
 
-	code := h.upgrade(config.Config{ShowUpdate: true, ReleaseTag: "nightly"})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, ReleaseTag: "nightly"})
 
 	if code == 0 {
 		t.Fatalf("exit code = 0 for a tag that is not a release:\n%s", h.out.String())
@@ -543,7 +543,7 @@ func TestUpdateRefusesBeforeAskingWhenAToolIsMissing(t *testing.T) {
 			h := newHarness()
 			h.deps.lookPath = lookPathWithout(missing)
 
-			code := h.upgrade(config.Config{ShowUpdate: true})
+			code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 			if code == 0 {
 				t.Fatalf("exit code = 0 without %s:\n%s", missing, h.out.String())
@@ -568,8 +568,8 @@ func TestUpdateStopsWhenTheReleaseCannotBeFetched(t *testing.T) {
 		name string
 		cfg  config.Config
 	}{
-		{"the newest release cannot be looked up", config.Config{ShowUpdate: true}},
-		{"the installer cannot be fetched", config.Config{ShowUpdate: true, ReleaseTag: newRelease}},
+		{"the newest release cannot be looked up", config.Config{ShowUpgrade: true, ShowUpdate: true}},
+		{"the installer cannot be fetched", config.Config{ShowUpgrade: true, ShowUpdate: true, ReleaseTag: newRelease}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -596,7 +596,7 @@ func TestUpdateStopsWhenTheInstallerFails(t *testing.T) {
 	h.src.latest = "v" + newerLine(t)
 	h.run.failAt = 1
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code == 0 {
 		t.Fatalf("exit code = 0 after a failed install:\n%s", h.out.String())
@@ -622,7 +622,7 @@ func TestUpdateDrivesThePluginHalfAndTheRestart(t *testing.T) {
 	h := newHarness()
 	h.src.latest = newRelease
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -672,7 +672,7 @@ func TestUpdateInstallsThePluginWithTheRunningPlayer(t *testing.T) {
 		return player
 	}
 
-	code := h.upgrade(config.Config{ShowUpdate: true, CliampSocket: socket})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, CliampSocket: socket})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -703,7 +703,7 @@ func TestUpdateFallsBackToThePATHPlayerWhenNoneIsRunning(t *testing.T) {
 	h := newHarness()
 	h.src.latest = newRelease
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -748,7 +748,7 @@ func TestUpdateSucceedsWhenTheRunningPlayerCannotReload(t *testing.T) {
 		player + " plugins --help": []byte("COMMANDS:\n   reload       reload approved code for active plugins\n"),
 	}
 
-	code := h.upgrade(config.Config{ShowUpdate: true, CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -781,7 +781,7 @@ func TestUpdateDoesNotWarnWhenTheRunningPlayerHasNoReload(t *testing.T) {
 		player + " plugins --help": []byte("NAME:\n   cliamp plugins - manage plugins\n\nCOMMANDS:\n   install      install a plugin\n   remove       remove a plugin\n"),
 	}
 
-	code := h.upgrade(config.Config{ShowUpdate: true, CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, CliampSocket: "/home/user/.config/cliamp/cliamp.sock"})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -862,7 +862,7 @@ func TestUpdateUsesTryRestart(t *testing.T) {
 	h := newHarness()
 	h.src.latest = "v" + newerLine(t)
 
-	h.upgrade(config.Config{ShowUpdate: true})
+	h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	restartCommand := h.run.commands()[3]
 	if restartCommand != "systemctl --user try-restart cliamp-rpcd.service" {
@@ -880,7 +880,7 @@ func TestUpdateReportsAMissingCliampAndFails(t *testing.T) {
 	h.src.latest = newRelease
 	h.deps.lookPath = lookPathWithout("cliamp")
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code == 0 {
 		t.Fatalf("exit code = 0 with no plugin half installed:\n%s", h.out.String())
@@ -922,7 +922,7 @@ func TestUpdateWarnsButSucceedsWhenTheRestartCannotRun(t *testing.T) {
 			h.deps.lookPath = test.lookPath
 			h.run.failAt = test.failAt
 
-			code := h.upgrade(config.Config{ShowUpdate: true})
+			code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 			if code != 0 {
 				t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -954,7 +954,7 @@ func TestUpdateStopsAtTheFirstFailedStep(t *testing.T) {
 			h.src.latest = newRelease
 			h.run.failAt = test.failAt
 
-			code := h.upgrade(config.Config{ShowUpdate: true})
+			code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 			if code == 0 {
 				t.Fatalf("exit code = 0 after %s failed:\n%s", test.name, h.out.String())
@@ -978,7 +978,7 @@ func TestUpdateNamesTheInstallCommandWhenThePluginInstallFails(t *testing.T) {
 	h.src.latest = newRelease
 	h.run.failAt = 3
 
-	h.upgrade(config.Config{ShowUpdate: true})
+	h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	want := "Run: cliamp plugins install " + release.Repository + "@" + newRelease
 	if !strings.Contains(h.out.String(), want) {
@@ -995,7 +995,7 @@ func TestUpdateInstallsThePluginEvenWhenTheRemovalFails(t *testing.T) {
 	h.src.latest = newRelease
 	h.run.failAt = 2
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d after a failed removal, want 0:\n%s", code, h.out.String())
@@ -1018,7 +1018,7 @@ func TestUpdateAlwaysApprovesThePluginTrust(t *testing.T) {
 	h := newHarness()
 	h.src.latest = newRelease
 
-	code := h.upgrade(config.Config{ShowUpdate: true})
+	code := h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true})
 
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
@@ -1063,7 +1063,7 @@ func TestUpdateRunsTheInstallerAloneInItsOwnDirectory(t *testing.T) {
 	h.deps.runner = execRunner{}
 	h.deps.lookPath = lookPathWithout("cliamp", "systemctl")
 
-	h.upgrade(config.Config{ShowUpdate: true, ReleaseTag: newRelease})
+	h.upgrade(config.Config{ShowUpgrade: true, ShowUpdate: true, ReleaseTag: newRelease})
 
 	body, err := os.ReadFile(evidence)
 	if err != nil {
@@ -1145,28 +1145,189 @@ func TestUpgradeInstallsDaemonWithoutPlugin(t *testing.T) {
 	}
 }
 
-// --update keeps updating both halves in 1.x. It also names the spelling that
-// means both on either line, so a 1.x user learns it before 2.0 changes the
-// command.
-func TestUpdateStillInstallsBothAndPrintsTheNote(t *testing.T) {
-	newRelease := "v" + newerLine(t)
+// --update is the plugin half on its own. It never fetches or runs install.sh:
+// replacing the daemon binary is --upgrade's job, and the plugin needs a running
+// player and a trust approval the daemon install does not.
+func TestUpdateInstallsPluginOnly(t *testing.T) {
+	newRelease := patchAheadLine(t)
 	h := newHarness()
 	h.src.latest = newRelease
 
 	if code := h.upgrade(config.Config{ShowUpdate: true}); code != 0 {
 		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
 	}
-	if !strings.Contains(h.out.String(), "in 2.0 --update installs only the plugin") {
-		t.Fatalf("--update did not explain the 2.0 change:\n%s", h.out.String())
+	want := []string{
+		"cliamp plugins remove discord-rpc",
+		"cliamp plugins install " + release.Repository + "@" + newRelease + " --yes",
 	}
-	if !strings.Contains(h.out.String(), "--upgrade --update") {
-		t.Fatalf("--update did not name the forward-compatible command:\n%s", h.out.String())
+	got := h.run.commands()
+	if len(got) != len(want) {
+		t.Fatalf("commands = %v, want %v", got, want)
 	}
-	if _, ok := lineFor(h.out.String(), "daemon"); !ok {
-		t.Fatalf("--update did not update the daemon:\n%s", h.out.String())
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("command %d = %q, want %q", index, got[index], want[index])
+		}
 	}
-	if _, ok := lineFor(h.out.String(), "plugin"); !ok {
-		t.Fatalf("--update did not update the plugin:\n%s", h.out.String())
+	for _, command := range got {
+		if strings.Contains(command, "install.sh") {
+			t.Fatalf("--update ran the daemon installer: %s", command)
+		}
+	}
+	if _, ok := lineFor(h.out.String(), "daemon"); ok {
+		t.Fatalf("--update reported a daemon step:\n%s", h.out.String())
+	}
+	if _, ok := lineFor(h.out.String(), "service"); ok {
+		t.Fatalf("--update reported a service step:\n%s", h.out.String())
+	}
+}
+
+// A plugin-only update cannot cross a release line: the running daemon would be
+// paired with a plugin it cannot use, which is the mismatch --check exists to
+// report. The refusal names the combined command as the remedy and happens
+// before anything is fetched or run.
+//
+// A named tag refuses without any request, since the line is already known. A
+// target derived from GitHub needs the lookup that reveals the line, but must
+// still stop before a download: only the tag is asked for, never the installer.
+func TestUpdateRefusesANewerReleaseLine(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	tests := []struct {
+		name       string
+		cfg        config.Config
+		asksGitHub bool
+	}{
+		{"the newest release", config.Config{ShowUpdate: true}, true},
+		{"an explicit tag", config.Config{ShowUpdate: true, ReleaseTag: newRelease}, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness()
+			h.src.latest = newRelease
+
+			code := h.upgrade(test.cfg)
+
+			if code == 0 {
+				t.Fatalf("exit code = 0 across release lines:\n%s", h.out.String())
+			}
+			if h.run.count() != 0 {
+				t.Fatalf("commands = %v, want none", h.run.commands())
+			}
+			for _, question := range h.src.asked {
+				if strings.HasPrefix(question, "Script") {
+					t.Fatalf("a cross-line plugin target fetched %q", question)
+				}
+			}
+			if !test.asksGitHub && len(h.src.asked) != 0 {
+				t.Fatalf("a named tag asked GitHub %v, want no request", h.src.asked)
+			}
+			if !strings.Contains(h.out.String(), newRelease) {
+				t.Fatalf("output does not name the target:\n%s", h.out.String())
+			}
+			if !strings.Contains(h.out.String(), "cliamp-rpcd --upgrade --update") {
+				t.Fatalf("output does not name the combined command:\n%s", h.out.String())
+			}
+		})
+	}
+}
+
+// --upgrade does the daemon half, and a plugin left behind is named rather than
+// treated as a failure: the daemon install did what it was asked, and the plugin
+// is a separate command by design.
+func TestUpgradeNotesAnOlderPlugin(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	installed := olderLine(t)
+	h := newHarness()
+	h.src.latest = newRelease
+	h.deps.pluginVersion = func(ctx context.Context, socket string) string {
+		if socket != "/home/user/.config/cliamp/cliamp.sock" {
+			t.Errorf("plugin version was read from %q, want the configured socket", socket)
+		}
+		return installed
+	}
+
+	if code := h.upgrade(config.Config{ShowUpgrade: true, CliampSocket: "/home/user/.config/cliamp/cliamp.sock"}); code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "plugin v"+installed+" is installed, "+newRelease+" is available") {
+		t.Fatalf("output does not name the plugin it left behind:\n%s", h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "cliamp-rpcd --update") {
+		t.Fatalf("output does not name the plugin command:\n%s", h.out.String())
+	}
+}
+
+// A plugin already at the release just installed is not behind, so --upgrade
+// says nothing about it. Without this, the note would appear on every run and be
+// read as a failure.
+func TestUpgradeIsQuietWhenThePluginIsCurrent(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.src.latest = newRelease
+	h.deps.pluginVersion = func(context.Context, string) string { return newRelease }
+
+	if code := h.upgrade(config.Config{ShowUpgrade: true, CliampSocket: "/home/user/.config/cliamp/cliamp.sock"}); code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if strings.Contains(h.out.String(), "is available") {
+		t.Fatalf("--upgrade noted a plugin that is current:\n%s", h.out.String())
+	}
+}
+
+// --preflight is the installer's gate: a Cliamp 3 player passes, a found older
+// player fails, and a missing player passes because the daemon may be installed
+// before Cliamp is.
+func TestPreflightAllowsACliamp3Player(t *testing.T) {
+	player := "/home/user/src/cliamp/cliamp"
+	h := newHarness()
+	h.deps.player = func(string) string { return player }
+	h.run.byCommand = map[string][]byte{
+		player + " plugins --help": []byte("COMMANDS:\n   reload       reload approved code for active plugins\n"),
+	}
+
+	code := preflight(context.Background(), config.Config{CliampSocket: "/home/user/.config/cliamp/cliamp.sock"}, h.deps, &h.out)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "ok:") || !strings.Contains(h.out.String(), player) {
+		t.Fatalf("preflight did not report the player it accepted:\n%s", h.out.String())
+	}
+}
+
+func TestPreflightRefusesACliamp2Player(t *testing.T) {
+	player := "/home/user/.local/bin/cliamp"
+	h := newHarness()
+	h.deps.player = func(string) string { return player }
+	h.run.byCommand = map[string][]byte{
+		player + " plugins --help": []byte("NAME:\n   cliamp plugins - manage plugins\n\nCOMMANDS:\n   install      install a plugin\n"),
+	}
+
+	code := preflight(context.Background(), config.Config{CliampSocket: "/home/user/.config/cliamp/cliamp.sock"}, h.deps, &h.out)
+
+	if code == 0 {
+		t.Fatalf("exit code = 0 for a Cliamp 2 player:\n%s", h.out.String())
+	}
+	if !strings.Contains(h.out.String(), player) || !strings.Contains(h.out.String(), "not Cliamp 3") {
+		t.Fatalf("preflight does not explain the refusal:\n%s", h.out.String())
+	}
+}
+
+func TestPreflightAllowsAMissingPlayer(t *testing.T) {
+	h := newHarness()
+	h.deps.player = func(string) string { return "" }
+	h.deps.lookPath = lookPathWithout("cliamp")
+
+	code := preflight(context.Background(), config.Config{CliampSocket: "/home/user/.config/cliamp/cliamp.sock"}, h.deps, &h.out)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if h.run.count() != 0 {
+		t.Fatalf("commands = %v, want none", h.run.commands())
+	}
+	if !strings.Contains(h.out.String(), "no Cliamp is running") {
+		t.Fatalf("preflight does not explain the pass:\n%s", h.out.String())
 	}
 }
 

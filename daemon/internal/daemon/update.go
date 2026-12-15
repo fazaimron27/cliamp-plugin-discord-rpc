@@ -1,19 +1,21 @@
 package daemon
 
-// This file is the self-update: one command that installs the newest release, or
-// a release the user names. It installs forward and never back.
+// This file is the self-update, split by half. --upgrade installs the daemon and
+// restarts its unit; --update installs the plugin through Cliamp. Both together
+// install the daemon first and then the plugin, stopping on the first failure.
+// It installs forward and never back.
 //
 // Nothing here runs on its own and nothing here runs inside the unit. The unit
 // is hardened with ProtectHome=read-only, so a daemon started by it cannot write
 // the binary it would be replacing; installing is a process the user starts, and
-// this program is that process when it is given --update.
+// this program is that process.
 //
 // There is deliberately no way back. Nothing keeps the binary being replaced, so
 // an older release is only reachable by installing it from GitHub, and a command
 // that re-fetched one would be the same install with a different tag argument
 // rather than a second capability. Installing the release a user names is what
-// --update does, and a tag older than the running release is refused instead of
-// served.
+// the daemon half does, and a tag older than the running release is refused
+// instead of served.
 //
 // The installing itself is not implemented here. The target release's own
 // install.sh is fetched and run, so the download, attestation, and checksum
@@ -21,6 +23,11 @@ package daemon
 // is installed through the Cliamp that owns the configured socket rather than
 // through whatever cliamp PATH resolves; runningPlayer is where that choice
 // lives, because the two Cliamp lines install different plugin formats.
+//
+// A plugin-only update cannot cross a release line: it refuses a target whose
+// major.minor differs from the running daemon and names the combined command.
+// The pairing contract is the reason, and --preflight is the installer's gate
+// for the other direction — a Cliamp too old to load this release at all.
 
 import (
 	"bytes"
@@ -32,8 +39,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
+	cliampipc "github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/cliamp"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/config"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/diag"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/release"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/version"
 )
@@ -63,8 +73,12 @@ type upgradeDeps struct {
 	lookPath func(string) (string, error)
 	releases releaseSource
 	player   func(string) string
-	binary   string
-	binDir   string
+	// pluginVersion reads the release the running plugin reported, or "" when
+	// no snapshot is available. --upgrade uses it to name --update when the
+	// plugin half is older than the release just installed.
+	pluginVersion func(context.Context, string) string
+	binary        string
+	binDir        string
 }
 
 // upgradeTools are the commands a release install needs: the seven install.sh
@@ -123,30 +137,21 @@ func explicitTag(given string, out io.Writer) (string, bool) {
 	return target, true
 }
 
-// resolveTarget asks GitHub which release to install when the user named none.
-// It is reached after the preflight has already passed. It reports stop when the
-// run is over before anything was installed, with the code to return.
+// resolveLatest asks GitHub which release to install when the user named none.
+// It reports ok=false when the lookup failed, having already written why.
 //
-// An answer that is not newer than this daemon stops the run as a success rather
-// than a refusal. It is not a request the user made, so there is nothing to
-// refuse: a machine already at or ahead of the newest release has nothing to do,
-// and exit 0 is what "nothing to do" means. This is also the only path that can
-// see a tag older than the running one, which happens when the running binary is
-// newer than anything published — a local build, or a release withdrawn since.
-func resolveTarget(ctx context.Context, releases releaseSource, out io.Writer) (string, bool, int) {
+// It does not decide whether that release is worth installing. The daemon half
+// treats one that is not newer than the running release as a no-op, while the
+// plugin half installs the newest release on its line even when the daemon is
+// already there: a plugin can lag its daemon, and refusing on the daemon's
+// version would leave that mismatch unfixable by --update.
+func resolveLatest(ctx context.Context, releases releaseSource, out io.Writer) (string, bool) {
 	latest, err := releases.Latest(ctx)
 	if err != nil {
 		fmt.Fprintf(out, "could not ask GitHub for the newest release: %v\n", err)
-		return "", true, 1
+		return "", false
 	}
-	target := version.Normalize(latest)
-	if !version.Newer(version.Number, target) {
-		fmt.Fprintf(out,
-			"v%s is already the newest release; nothing to update. To reinstall it: cliamp-rpcd --update v%s\n",
-			version.Number, version.Number)
-		return "", true, 0
-	}
-	return target, false, 0
+	return version.Normalize(latest), true
 }
 
 // installRelease fetches the target release's own installer and runs it.
@@ -382,46 +387,60 @@ func restart(ctx context.Context, deps upgradeDeps, out io.Writer) {
 	reportLine(out, "ok", "service", "restarted "+serviceName)
 }
 
-// upgrade is the whole of --upgrade and --update: validate an explicit tag,
-// preflight the tools, resolve the tag if none was given, install the daemon,
-// install the plugin, restart.
+// upgrade runs the halves the flags name: --upgrade the daemon, --update the
+// plugin, both together the daemon and then the plugin.
 //
-// The order is the spec's and it is fixed. The first two make no request and the
-// third is the only one that does, so a bad tag or a missing command is answered
-// without touching the network at all.
-//
-// Every step stops the sequence on failure and nothing after it runs. That is
-// what keeps the pair matched: the daemon binary is already replaced by the time
-// the plugin step runs, so a failed plugin would leave a new daemon to be started
-// against the plugin it no longer matches, which is the state this command
+// The order is deliberate. The tag and tool checks make no request, so a bad tag
+// or a missing command is answered before anything is fetched. In a combined run
+// the daemon is installed first because the plugin step needs the player, not the
+// new daemon, and because a failed plugin leaves a new daemon to be started
+// against the plugin it no longer matches, which is the mismatch this command
 // exists to avoid.
 //
-// The plugin step runs only under --update, and only because 1.x still spells
-// "both halves" that way. --upgrade is the daemon half alone: it has neither a
-// player to install through nor a trust approval to relay, so it skips the
-// plugin and restarts the unit rather than leaving it on the binary it replaced.
-// 1.x's --update prints one note naming --upgrade --update, the spelling that
-// means both here and in 2.0, where --update becomes the plugin half alone.
+// A plugin-only run is the one case that can refuse a release before asking
+// GitHub: a target on another major.minor line would leave the running daemon
+// paired with a plugin it cannot use. The combined command is the remedy, and
+// the newest release is checked the same way an explicit tag is, so neither can
+// slip across the line.
 func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Writer) int {
-	if cfg.ShowUpdate && !cfg.ShowUpgrade {
-		fmt.Fprintln(out, "note: in 2.0 --update installs only the plugin;")
-		fmt.Fprintln(out, "      use --upgrade --update to install both")
-	}
 	target, ok := explicitTag(cfg.ReleaseTag, out)
 	if !ok {
 		return 1
 	}
-	if missing := missingTools(deps.lookPath); missing != "" {
-		fmt.Fprintf(out, "required command not found: %s (the release's install.sh needs it)\n", missing)
+	pluginOnly := cfg.ShowUpdate && !cfg.ShowUpgrade
+	if pluginOnly && target != "" && version.Relate(target, version.Number) != version.Same {
+		refuseReleaseLine(target, out)
 		return 1
 	}
-	if target == "" {
-		var stop bool
-		var code int
-		target, stop, code = resolveTarget(ctx, deps.releases, out)
-		if stop {
-			return code
+	if cfg.ShowUpgrade {
+		if missing := missingTools(deps.lookPath); missing != "" {
+			fmt.Fprintf(out, "required command not found: %s (the release's install.sh needs it)\n", missing)
+			return 1
 		}
+	}
+	if target == "" {
+		latest, ok := resolveLatest(ctx, deps.releases, out)
+		if !ok {
+			return 1
+		}
+		target = latest
+		if !cfg.ShowUpdate && !version.Newer(version.Number, target) {
+			fmt.Fprintf(out,
+				"v%s is already the newest release; nothing to update. To reinstall it: cliamp-rpcd --upgrade v%s\n",
+				version.Number, version.Number)
+			return 0
+		}
+	}
+	if pluginOnly && version.Relate(target, version.Number) != version.Same {
+		refuseReleaseLine(target, out)
+		return 1
+	}
+
+	if pluginOnly {
+		if !installPlugin(ctx, target, cfg.CliampSocket, deps, out) {
+			return 1
+		}
+		return 0
 	}
 
 	binDir := deps.binDir
@@ -434,6 +453,9 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 	}
 	if !cfg.ShowUpdate {
 		restart(ctx, deps, out)
+		if note := pluginUpdateNote(ctx, target, cfg.CliampSocket, deps); note != "" {
+			fmt.Fprintln(out, note)
+		}
 		return 0
 	}
 	pluginInstalled := installPlugin(ctx, target, cfg.CliampSocket, deps, out)
@@ -444,6 +466,74 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 		return 1
 	}
 	return 0
+}
+
+// refuseReleaseLine explains a plugin-only update that would cross a release
+// line. The daemon and the plugin are one pairing: installing a plugin for a
+// line the running daemon is not on produces exactly the mismatch --check
+// reports, and the combined command is what installs both.
+func refuseReleaseLine(target string, out io.Writer) {
+	fmt.Fprintf(out,
+		"%s is on a different release line than the running daemon v%s; install matching halves with: cliamp-rpcd --upgrade --update\n",
+		tag(target), version.Number)
+}
+
+// pluginUpdateNote names --update when the plugin is older than the release the
+// daemon half just installed. It is a note rather than a failure: --upgrade did
+// the job it was asked to do, and the plugin is a separate command on purpose.
+//
+// The version comes from the retained snapshot, which is read-only and needs no
+// plugin directory: a stopped player or an old plugin simply produces no note.
+func pluginUpdateNote(ctx context.Context, target, socketPath string, deps upgradeDeps) string {
+	if deps.pluginVersion == nil || socketPath == "" {
+		return ""
+	}
+	reported := version.Normalize(deps.pluginVersion(ctx, socketPath))
+	if reported == "" || !version.Newer(reported, target) {
+		return ""
+	}
+	return fmt.Sprintf(
+		"note: plugin v%s is installed, %s is available; update it with: cliamp-rpcd --update",
+		reported, tag(target),
+	)
+}
+
+// Preflight checks whether the installed Cliamp can run this release and
+// returns the process exit code: 0 when it can or when no player is present,
+// non-zero when a found player is too old.
+//
+// A missing player passes because the daemon may be installed before Cliamp is,
+// and an install that refused that order would be refusing the documented first
+// step. A found player is checked with the same evidence --upgrade uses for its
+// reload warning: the plugins help lists reload only in Cliamp 3.
+func Preflight(ctx context.Context, cfg config.Config) int {
+	return preflight(ctx, cfg, newUpgradeDeps(), os.Stdout)
+}
+
+// preflight is Preflight with the outside world injected, so the three outcomes
+// can be driven without a player on the machine.
+func preflight(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Writer) int {
+	command := ""
+	if deps.player != nil {
+		command = deps.player(cfg.CliampSocket)
+	}
+	if command == "" && deps.lookPath != nil {
+		if path, err := deps.lookPath("cliamp"); err == nil {
+			command = path
+		}
+	}
+	if command == "" {
+		fmt.Fprintln(out, "ok: no Cliamp is running; install Cliamp 3 before enabling the plugin")
+		return 0
+	}
+	if playerSupportsReload(ctx, command, deps) {
+		fmt.Fprintf(out, "ok: %s is a Cliamp 3 player\n", command)
+		return 0
+	}
+	fmt.Fprintf(out,
+		"fail: %s is not Cliamp 3; this release needs Cliamp 3 or newer, so install it before enabling the plugin\n",
+		command)
+	return 1
 }
 
 // execRunner runs a child with its output captured rather than shown.
@@ -507,12 +597,13 @@ func executablePath() string {
 // diagnosis from arriving before the step that failed.
 func newUpgradeDeps() upgradeDeps {
 	return upgradeDeps{
-		runner:   execRunner{},
-		lookPath: exec.LookPath,
-		releases: release.New(),
-		player:   runningPlayer,
-		binary:   executablePath(),
-		binDir:   os.Getenv("CLIAMP_RPC_BIN_DIR"),
+		runner:        execRunner{},
+		lookPath:      exec.LookPath,
+		releases:      release.New(),
+		player:        runningPlayer,
+		pluginVersion: reportedPluginVersion,
+		binary:        executablePath(),
+		binDir:        os.Getenv("CLIAMP_RPC_BIN_DIR"),
 	}
 }
 
@@ -551,17 +642,42 @@ func runningPlayer(socketPath string) string {
 	return exe
 }
 
-// Update installs the newest release, or the tag the user named, and returns the
-// process exit code: 0 when both halves were installed, non-zero when either was
-// not.
+// reportedPluginVersion reads the release the running plugin reported in its
+// newest snapshot, or "" when there is no snapshot to read.
 //
-// A named tag must not be older than the running release; explicitTag is where
-// that is refused and where the reasoning for it lives.
+// It is a short-lived subscription rather than a Cliamp command, so it answers
+// from what the player already publishes and never writes the plugin directory.
+// Every failure means the same thing to the caller: no note, because a stopped
+// player or a plugin too old to report its version is not evidence the plugin is
+// behind.
+func reportedPluginVersion(ctx context.Context, socketPath string) string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	states, err := cliampipc.Subscribe(ctx, socketPath, diag.Discard())
+	if err != nil {
+		return ""
+	}
+	select {
+	case state, ok := <-states:
+		if !ok {
+			return ""
+		}
+		return state.PluginVersion
+	case <-ctx.Done():
+		return ""
+	}
+}
+
+// Update installs the plugin half, or the tag the user named, and returns the
+// process exit code: 0 when the plugin was installed, non-zero when it was not.
 //
-// It runs the same way whatever started it. Started by hand it replaces the
-// binary under $HOME; started by the unit it fails, because ProtectHome=read-only
-// is what makes the daemon unable to write the files it reads, and that is a
-// property worth keeping.
+// A named tag must not be older than the running release, and it must be on the
+// daemon's release line; explicitTag and upgrade are where those are refused and
+// where the reasoning for each lives.
+//
+// It runs the same way whatever started it. Started by hand it writes the plugin
+// through Cliamp; started by the unit it fails, because Cliamp is the user's
+// process and the hardened daemon has no way to reach it.
 func Update(ctx context.Context, cfg config.Config) int {
 	return upgrade(ctx, cfg, newUpgradeDeps(), os.Stdout)
 }

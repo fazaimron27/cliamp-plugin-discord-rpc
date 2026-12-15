@@ -257,7 +257,7 @@ func TestConfigHelpUsesDoubleDashOptions(t *testing.T) {
 	}
 
 	help := string(output)
-	for _, option := range []string{"--app-id", "--check", "--config", "--large-image", "--large-text", "--socket", "--update", "--upgrade", "--version"} {
+	for _, option := range []string{"--app-id", "--check", "--config", "--large-image", "--large-text", "--preflight", "--socket", "--update", "--upgrade", "--version"} {
 		if !strings.Contains(help, option) {
 			t.Errorf("help does not contain %q:\n%s", option, help)
 		}
@@ -278,12 +278,17 @@ func TestConfigHelpUsesDoubleDashOptions(t *testing.T) {
 	}
 }
 
-// A tag is only meaningful with --update, so it is refused rather than ignored: a
-// positional argument used to be discarded silently, and a user who typed a
-// version would have had nothing installed and no complaint.
+// A tag is only meaningful with --upgrade or --update, so it is refused rather
+// than ignored: a positional argument used to be discarded silently, and a user
+// who typed a version would have had nothing installed and no complaint.
 func TestLoadRejectsATagWithNoMode(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	for _, args := range [][]string{{"v1.12.0"}, {"--check", "v1.12.0"}, {"--version", "v1.12.0"}} {
+	for _, args := range [][]string{
+		{"v1.12.0"},
+		{"--check", "v1.12.0"},
+		{"--version", "v1.12.0"},
+		{"--preflight", "v1.12.0"},
+	} {
 		if _, err := config.Load(args); err == nil {
 			t.Fatalf("Load(%v) accepted a tag with no update mode", args)
 		}
@@ -297,8 +302,12 @@ func TestLoadRejectsContradictoryModes(t *testing.T) {
 	for _, args := range [][]string{
 		{"--update", "--check"},
 		{"--update", "--version"},
+		{"--update", "--preflight"},
 		{"--upgrade", "--check"},
 		{"--upgrade", "--version"},
+		{"--upgrade", "--preflight"},
+		{"--preflight", "--check"},
+		{"--preflight", "--version"},
 	} {
 		if _, err := config.Load(args); err == nil {
 			t.Fatalf("Load(%v) accepted contradictory modes", args)
@@ -577,6 +586,25 @@ func TestDeprecationNotesIgnoreCurrentSettings(t *testing.T) {
 	}
 	if notes := empty.DeprecationNotes(); len(notes) != 0 {
 		t.Errorf("DeprecationNotes() = %q, want none without a config file", notes)
+	}
+}
+
+// --preflight is the installer's gate: a mode of its own, answered and exited,
+// with no tag and no combination with the other answer-only modes.
+func TestLoadAcceptsThePreflightMode(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLIAMP_DISCORD_APP_ID", "")
+	t.Setenv("CLIAMP_DISCORD_LASTFM_API_KEY", "")
+
+	cfg, err := config.Load([]string{"--preflight"})
+	if err != nil {
+		t.Fatalf("Load(--preflight): %v", err)
+	}
+	if !cfg.ShowPreflight {
+		t.Fatal("ShowPreflight = false, want true")
+	}
+	if cfg.ShowCheck || cfg.ShowVersion || cfg.ShowUpdate || cfg.ShowUpgrade {
+		t.Fatalf("--preflight also requested another mode: %+v", cfg)
 	}
 }
 
