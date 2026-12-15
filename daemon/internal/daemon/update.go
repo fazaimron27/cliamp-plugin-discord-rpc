@@ -91,12 +91,17 @@ type upgradeDeps struct {
 // runs the installer itself.
 //
 // The Unix list is what install.sh checks on its download branch, plus the
-// commands this program invokes or the script checks unconditionally. The Windows
-// list is shorter because install.ps1 is PowerShell: its download, hash, and zip
-// support are built in, and gh is the one outside command the attestation needs.
+// commands this program invokes or the script checks unconditionally. macOS
+// names the BSD checksum tool, because sha256sum is not part of its base system.
+// The Windows list is shorter because install.ps1 is PowerShell: its download,
+// hash, and zip support are built in, and gh is the one outside command the
+// attestation needs.
 func installerTools(goos string) []string {
 	if goos == "windows" {
 		return []string{"gh"}
+	}
+	if goos == "darwin" {
+		return []string{"sh", "awk", "curl", "gh", "shasum", "tar", "uname", "mktemp", "install"}
 	}
 	return []string{"sh", "awk", "curl", "gh", "sha256sum", "tar", "uname", "mktemp", "install"}
 }
