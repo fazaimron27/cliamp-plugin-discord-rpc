@@ -72,21 +72,18 @@ function Install-Staged {
 
 function Install-StagedWithEnvironment {
   param([hashtable]$Environment, [string[]]$Arguments)
-  $empty = Join-Path $work 'empty.txt'
-  $outputFile = Join-Path $work 'environment-stdout.txt'
-  $errorFile = Join-Path $work 'environment-stderr.txt'
-  Set-Content -LiteralPath $empty -Value ''
-  $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $stage 'install.ps1')) + $Arguments
-  $process = Start-Process -FilePath 'pwsh' `
-    -ArgumentList $arguments `
-    -Environment $Environment `
-    -RedirectStandardInput $empty `
-    -RedirectStandardOutput $outputFile `
-    -RedirectStandardError $errorFile `
-    -PassThru `
-    -Wait
-  $output = (Get-Content -LiteralPath $outputFile -Raw) + (Get-Content -LiteralPath $errorFile -Raw)
-  return @{ Output = $output; Code = $process.ExitCode }
+  $assignments = ($Environment.GetEnumerator() | ForEach-Object {
+      "`$env:$($_.Key) = '$($_.Value.Replace("'", "''"))'"
+    }) -join '; '
+  $quoted = ($Arguments | ForEach-Object { "'$($_.Replace("'", "''"))'" }) -join ' '
+  $wrapper = Join-Path $work 'install-with-environment.ps1'
+  @(
+    'Set-StrictMode -Version Latest'
+    '$global:LASTEXITCODE = 0'
+    "$assignments; & '$(Join-Path $stage 'install.ps1')' $quoted"
+    'exit $global:LASTEXITCODE'
+  ) | Set-Content -LiteralPath $wrapper
+  return Run-Process -File 'pwsh' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wrapper)
 }
 
 function Uninstall-Staged {
@@ -222,9 +219,10 @@ func main() {
   }
 
   # The machine architecture is read from the process environment, so each case
-  # sets it in the child that runs the installer instead of mutating this
-  # session's variables: IA64 is unknown, bare x86 is a 32-bit machine, and x86
-  # with a WOW64 value is a 32-bit shell on a 64-bit machine.
+  # sets it in the child that runs the installer, after that child has started:
+  # Windows recomputes PROCESSOR_ARCHITECTURE when a process starts, so a value
+  # passed in from here would not survive. IA64 is unknown, bare x86 is a 32-bit
+  # machine, and x86 with a WOW64 value is a 32-bit shell on a 64-bit machine.
   Remove-TestTask
   $prefix = New-Prefix 'architecture'
   $result = Install-StagedWithEnvironment -Environment @{ PROCESSOR_ARCHITECTURE = 'IA64'; PROCESSOR_ARCHITEW6432 = '' } -Arguments @('--bin-dir', $prefix)

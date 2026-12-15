@@ -24,9 +24,13 @@
 # 2.x, which cannot load this release, so a refusal leaves the machine
 # untouched.
 #
-# The machine architecture is read from the environment variables Windows
-# defines for this process, which no loaded module can shadow. A 32-bit shell on
+# The machine architecture comes from the environment variables Windows defines
+# for this process, because Windows PowerShell could resolve
+# RuntimeInformation to the incomplete copy PSReadLine loads. A 32-bit shell on
 # a 64-bit machine reports x86 there, so the WOW64 variable wins when it is set.
+# Windows recomputes PROCESSOR_ARCHITECTURE whenever a process starts, and some
+# automation hosts start processes with a reduced environment, so a missing
+# value falls back to the runtime's own view of the machine.
 
 #Requires -Version 7.4
 
@@ -329,6 +333,14 @@ function Main {
   $machine = $env:PROCESSOR_ARCHITECTURE
   if ($machine -eq 'x86' -and $env:PROCESSOR_ARCHITEW6432) {
     $machine = $env:PROCESSOR_ARCHITEW6432
+  }
+  if (-not $machine) {
+    $machine = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
+      'X64' { 'AMD64' }
+      'Arm64' { 'ARM64' }
+      'X86' { 'x86' }
+      default { '' }
+    }
   }
   $architecture = switch ($machine) {
     'AMD64' { 'amd64' }
