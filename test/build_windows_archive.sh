@@ -18,7 +18,7 @@ fi
 
 version=$1
 output=$2
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 package="cliamp-plugin-discord-rpc_${version}_windows_amd64"
 stage="${output}/${package}"
 
