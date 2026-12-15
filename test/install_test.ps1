@@ -200,6 +200,30 @@ func main() {
     Fail "the default install did not print the command it did not run:`n$($result.Output)"
   }
 
+  # The machine architecture comes from the environment variables Windows
+  # defines, because Windows PowerShell can resolve RuntimeInformation to the
+  # incomplete copy PSReadLine loads, where OSArchitecture does not exist.
+  Remove-TestTask
+  $savedArchitecture = $env:PROCESSOR_ARCHITECTURE
+  $savedWow = $env:PROCESSOR_ARCHITEW6432
+  $prefix = New-Prefix 'architecture'
+  try {
+    $env:PROCESSOR_ARCHITECTURE = 'IA64'
+    $env:PROCESSOR_ARCHITEW6432 = ''
+    $result = Install-Staged @('--bin-dir', $prefix)
+    Assert-Failed $result 'an unsupported machine architecture'
+    if ($result.Output -notmatch 'unsupported architecture: IA64') {
+      Fail "an unsupported machine architecture was not named:`n$($result.Output)"
+    }
+    $env:PROCESSOR_ARCHITECTURE = 'x86'
+    $env:PROCESSOR_ARCHITEW6432 = 'AMD64'
+    $result = Install-Staged @('--bin-dir', $prefix)
+    Assert-Code $result 'a 32-bit PowerShell on a 64-bit machine'
+  } finally {
+    $env:PROCESSOR_ARCHITECTURE = $savedArchitecture
+    $env:PROCESSOR_ARCHITEW6432 = $savedWow
+  }
+
   Set-Content -LiteralPath $calls -Value ''
   Remove-TestTask
   $prefix = New-Prefix 'powershell-style'

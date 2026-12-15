@@ -23,6 +23,14 @@
 # replaced. It resolves the player the way --update does and refuses a Cliamp
 # 2.x, which cannot load this release, so a refusal leaves the machine
 # untouched.
+#
+# The machine architecture is read from the environment variables Windows
+# defines, not from RuntimeInformation.OSArchitecture. Windows PowerShell can
+# resolve that type to the copy PSReadLine loads in an interactive session,
+# which has no OSArchitecture property, so reading it fails with
+# PropertyNotFoundStrict on machines where the two copies collide. The
+# environment variables have no such ambiguity. A 32-bit shell on a 64-bit
+# machine reports x86 there, so the WOW64 variable wins when it is set.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -320,10 +328,14 @@ function Main {
     Fail '--bin-dir cannot be empty'
   }
 
-  $architecture = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
-    'X64' { 'amd64' }
-    'Arm64' { 'arm64' }
-    default { Fail "unsupported architecture: $([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)" }
+  $machine = $env:PROCESSOR_ARCHITECTURE
+  if ($machine -eq 'x86' -and $env:PROCESSOR_ARCHITEW6432) {
+    $machine = $env:PROCESSOR_ARCHITEW6432
+  }
+  $architecture = switch ($machine) {
+    'AMD64' { 'amd64' }
+    'ARM64' { 'arm64' }
+    default { Fail "unsupported architecture: $machine" }
   }
 
   $sourceDir = Resolve-Source -Directory $script:scriptDir -Version $script:version -Architecture $architecture
