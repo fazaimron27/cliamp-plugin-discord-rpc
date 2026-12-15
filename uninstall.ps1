@@ -90,6 +90,7 @@ function Main {
   if (-not $script:binDir) {
     Fail '--bin-dir cannot be empty'
   }
+  $script:binDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($script:binDir)
 
   Remove-Task
   $executable = Join-Path $script:binDir 'cliamp-rpcd.exe'

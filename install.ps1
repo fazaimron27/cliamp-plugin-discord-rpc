@@ -212,6 +212,7 @@ function Register-DaemonTask {
   if (-not $wasEnabled) {
     Disable-ScheduledTask -TaskName $script:taskName | Out-Null
   }
+  return [bool]$wasEnabled
 }
 
 function Add-ToUserPath {
@@ -238,7 +239,7 @@ function Invoke-Native {
     if ($Capture) {
       $text = (& $Executable @Arguments 2>&1 | Out-String)
     } else {
-      & $Executable @Arguments
+      & $Executable @Arguments | Out-Host
     }
     $code = $LASTEXITCODE
   } finally {
@@ -329,6 +330,7 @@ function Main {
   if (-not $script:binDir) {
     Fail '--bin-dir cannot be empty'
   }
+  $script:binDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($script:binDir)
 
   $machine = $env:PROCESSOR_ARCHITECTURE
   if ($machine -eq 'x86' -and $env:PROCESSOR_ARCHITEW6432) {
@@ -376,7 +378,7 @@ function Main {
   }
   Install-Binary -Source $staged -Destination $destination
   $logFile = Join-Path $script:binDir 'cliamp-rpcd.log'
-  Register-DaemonTask -Executable $destination -LogFile $logFile
+  $keptEnabled = Register-DaemonTask -Executable $destination -LogFile $logFile
   if (-not $script:binDirExplicit) {
     Add-ToUserPath -Directory $script:binDir
   }
@@ -407,6 +409,11 @@ function Main {
     Write-Step 'Started the cliamp-rpcd task for this session.'
     Write-Step 'To also start it at logon:'
     Write-Step "  Enable-ScheduledTask -TaskName $script:taskName"
+  } elseif ($keptEnabled) {
+    Write-Step 'The logon task was enabled before and is still enabled.'
+    Write-Step 'To run the new copy now:'
+    Write-Step "  Stop-ScheduledTask -TaskName $script:taskName"
+    Write-Step "  Start-ScheduledTask -TaskName $script:taskName"
   } else {
     Write-Step 'The logon task was registered but not started.'
     Write-Step 'To start it now:'

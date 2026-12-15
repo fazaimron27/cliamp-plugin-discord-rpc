@@ -172,9 +172,13 @@ func main() {
 		fmt.Print("COMMANDS:\n   reload       reload approved code for active plugins\n")
 		return
 	}
-	if len(os.Args) >= 3 && os.Args[1] == "plugins" && os.Args[2] == "install" && os.Getenv("STUB_INSTALL_FAIL") == "1" {
-		fmt.Fprintln(os.Stderr, "approval required")
-		os.Exit(1)
+	if len(os.Args) >= 3 && os.Args[1] == "plugins" && os.Args[2] == "install" {
+		if os.Getenv("STUB_INSTALL_FAIL") == "1" {
+			fmt.Fprintln(os.Stderr, "approval required")
+			os.Exit(1)
+		}
+		fmt.Println("plugin installed")
+		return
 	}
 }
 '@ | Set-Content -LiteralPath $stubSource
@@ -242,6 +246,29 @@ func main() {
     Fail 'the PowerShell-style install did not write the executable'
   }
 
+  # A relative --bin-dir is resolved against the caller's directory before the
+  # task is registered. Task Scheduler does not run an action whose path is
+  # relative, so the registered path and the log have to be absolute.
+  Remove-TestTask
+  Push-Location -LiteralPath $work
+  try {
+    $result = Install-Staged @('--bin-dir', 'relative')
+  } finally {
+    Pop-Location
+  }
+  Assert-Code $result 'a relative --bin-dir'
+  $relativePrefix = Join-Path $work 'relative'
+  if (-not (Test-Path -LiteralPath (Join-Path $relativePrefix 'cliamp-rpcd.exe'))) {
+    Fail 'a relative --bin-dir did not install under the current directory'
+  }
+  $relativeAction = (Get-ScheduledTask -TaskName 'cliamp-rpcd').Actions[0]
+  if ($relativeAction.Execute -ne (Join-Path $relativePrefix 'cliamp-rpcd.exe')) {
+    Fail "a relative --bin-dir registered $($relativeAction.Execute), want an absolute path"
+  }
+  if ($relativeAction.Arguments -notmatch [regex]::Escape((Join-Path $relativePrefix 'cliamp-rpcd.log'))) {
+    Fail "a relative --bin-dir registered a relative log: $($relativeAction.Arguments)"
+  }
+
   Set-Content -LiteralPath $calls -Value ''
   Remove-TestTask
   $prefix = New-Prefix 'plugin'
@@ -256,6 +283,20 @@ func main() {
   }
   if ($recorded -notmatch 'plugins reload discord-rpc') {
     Fail "--with-plugin did not ask the player to load the new copy:`n$recorded"
+  }
+
+  # A real player prints to stdout and reports a refusal through its exit code.
+  # The installer must read the code without mistaking that text for its own
+  # result, and must say which command to finish with.
+  Set-Content -LiteralPath $calls -Value ''
+  Remove-TestTask
+  $prefix = New-Prefix 'plugin-fail'
+  $env:STUB_INSTALL_FAIL = '1'
+  $result = Install-Staged @('--bin-dir', $prefix, '--with-plugin', '--yes')
+  $env:STUB_INSTALL_FAIL = ''
+  Assert-Failed $result 'a refused plugin install'
+  if ($result.Output -notmatch 'the plugin was not installed') {
+    Fail "a refused plugin install did not name the command to finish with:`n$($result.Output)"
   }
 
   # A release archive unpacks into a directory named for it, and the version
@@ -336,6 +377,9 @@ func main() {
   $task = Get-ScheduledTask -TaskName 'cliamp-rpcd'
   if (-not $task.Settings.Enabled) {
     Fail 'a reinstall disabled a task the user had enabled'
+  }
+  if ($result.Output -notmatch 'still enabled') {
+    Fail "a reinstall of an enabled task did not say so:`n$($result.Output)"
   }
 
   Remove-TestTask
