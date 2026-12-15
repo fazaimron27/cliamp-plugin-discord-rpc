@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 
@@ -138,8 +139,16 @@ func (c Checker) Latest(ctx context.Context) (string, error) {
 	return tag, nil
 }
 
-// scriptName is the installer a release publishes at its own tag.
-const scriptName = "install.sh"
+// InstallerName is the installer a release publishes at its own tag. The two
+// names are separate scripts rather than one that branches: a Windows release
+// archive carries a .ps1 beside the .exe, and the download branch has to fetch
+// the one the host can run.
+func InstallerName(goos string) string {
+	if goos == "windows" {
+		return "install.ps1"
+	}
+	return "install.sh"
+}
 
 // Script fetches the installer a release publishes at its own tag.
 //
@@ -153,7 +162,7 @@ const scriptName = "install.sh"
 // one failure that would otherwise be invisible: sh runs it, it does nothing, and
 // it exits 0, so a release reported as installed would not have been.
 func (c Checker) Script(ctx context.Context, tag string) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.rawURL+tag+"/"+scriptName, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.rawURL+tag+"/"+InstallerName(runtime.GOOS), nil)
 	if err != nil {
 		return nil, errors.New("build installer request")
 	}

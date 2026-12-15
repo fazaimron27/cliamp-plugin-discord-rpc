@@ -188,6 +188,39 @@ func TestConfigEnvironmentOverridesFileAndBuiltInDefault(t *testing.T) {
 	}
 }
 
+// A log file can come from the flag or the environment, and the flag wins, the
+// same order every other setting uses. It is empty when neither names one, which
+// keeps stderr.
+func TestConfigLogFilePrecedence(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLIAMP_RPC_LOG_FILE", "")
+
+	cfg, err := config.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogFile != "" {
+		t.Fatalf("LogFile = %q, want stderr by default", cfg.LogFile)
+	}
+
+	t.Setenv("CLIAMP_RPC_LOG_FILE", "/var/log/cliamp-rpcd.log")
+	cfg, err = config.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogFile != "/var/log/cliamp-rpcd.log" {
+		t.Fatalf("LogFile = %q, want the environment value", cfg.LogFile)
+	}
+
+	cfg, err = config.Load([]string{"--log-file", "/tmp/flag.log"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogFile != "/tmp/flag.log" {
+		t.Fatalf("LogFile = %q, want the flag value", cfg.LogFile)
+	}
+}
+
 // A flag on the command line beats an environment variable set for the same
 // setting.
 func TestConfigCommandLineOverridesEnvironment(t *testing.T) {

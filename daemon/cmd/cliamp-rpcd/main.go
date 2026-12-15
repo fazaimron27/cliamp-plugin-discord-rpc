@@ -9,6 +9,10 @@ package main
 // it is interrupted, clearing the activity on its way out.
 //
 // It is also the one place that decides where a running daemon's log lines go.
+// --log-file is opened here in append mode, and the standard logger follows it,
+// so the line a failed Run reports lands in the same file as the run's own
+// lines. An empty --log-file leaves both on stderr.
+//
 // The two log.Fatal calls below stay on the standard library's logger, because
 // neither is a component's line: the first reports a configuration that would
 // not parse, read before there is a daemon to attribute anything to, and the
@@ -25,6 +29,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -32,10 +37,12 @@ import (
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/config"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/daemon"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/platform"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/version"
 )
 
 func main() {
+	platform.RemoveOwnStaleBackup()
 	cfg, err := config.Load(os.Args[1:])
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -67,7 +74,18 @@ func main() {
 		os.Exit(code)
 	}
 
-	if err := daemon.Run(ctx, cfg, os.Stderr); err != nil {
+	var output io.Writer = os.Stderr
+	if cfg.LogFile != "" {
+		file, err := daemon.OpenLog(cfg.LogFile)
+		if err != nil {
+			log.Fatalf("open log file: %v", err)
+		}
+		defer file.Close()
+		output = file
+		log.SetOutput(file)
+	}
+
+	if err := daemon.Run(ctx, cfg, output); err != nil {
 		log.Fatal(err)
 	}
 }
