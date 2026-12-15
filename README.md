@@ -9,8 +9,9 @@ process on every install.
 ![Cliamp Discord Rich Presence](https://github.com/user-attachments/assets/f16ed6b7-052d-4bd3-b5a3-cdfc8fb64ff5)
 
 > [!NOTE]
-> This project is currently developed and tested only on Linux. Prebuilt daemon
-> releases are available for `x86_64`/`amd64` and `aarch64`/`arm64`.
+> The daemon is developed and tested on Linux and Windows; macOS is untested.
+> Prebuilt releases cover Linux (`x86_64`/`amd64`, `aarch64`/`arm64`) and
+> Windows (`x86_64`/`amd64`).
 
 Upgrading from 1.x? The [migration guide](docs/migrating-to-2.0.md) is the short
 version: upgrade Cliamp, reinstall the plugin, remove two keys, and use the new
