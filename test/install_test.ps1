@@ -136,6 +136,23 @@ function Assert-TaskMissing {
   }
 }
 
+# Start-ScheduledTask returns before the state changes, so a start that reported
+# success is only confirmed by watching the task for a moment. The daemon runs
+# until it is stopped, so Running is the steady state here.
+function Assert-TaskRunning {
+  param([string]$Case)
+  $deadline = (Get-Date).AddSeconds(10)
+  do {
+    $task = Get-ScheduledTask -TaskName 'cliamp-rpcd' -ErrorAction SilentlyContinue
+    if ($task -and $task.State -eq 'Running') {
+      return
+    }
+    Start-Sleep -Milliseconds 250
+  } while ((Get-Date) -lt $deadline)
+  $state = if ($task) { $task.State } else { 'missing' }
+  Fail "$Case left the task $state, want Running"
+}
+
 try {
   New-Item -ItemType Directory -Force -Path $work, $stubDir, $stage | Out-Null
   Remove-TestTask
@@ -199,8 +216,14 @@ func main() {
   if (-not $task) {
     Fail 'the default install did not register the task'
   }
-  if ($task.State -ne 'Disabled') {
-    Fail "the default install left the task $($task.State), want Disabled"
+  if (-not $task.Settings.Enabled) {
+    Fail 'the default install disabled the task itself, so it cannot be started'
+  }
+  if (-not $task.Triggers -or $task.Triggers.Count -eq 0) {
+    Fail 'the default install did not register a logon trigger'
+  }
+  if ($task.Triggers[0].Enabled) {
+    Fail 'the default install left the logon trigger enabled'
   }
   if ((Get-Calls) -match 'plugins install') {
     Fail "the default install installed the plugin:`n$(Get-Calls)"
@@ -350,9 +373,17 @@ func main() {
   $prefix = New-Prefix 'start'
   $result = Install-Staged @('--bin-dir', $prefix, '--start')
   Assert-Code $result '--start'
-  if ($result.Output -notmatch 'Started the cliamp-rpcd task for this session|Could not start the cliamp-rpcd task') {
-    Fail "--start did not try to start the task:`n$($result.Output)"
+  if ($result.Output -notmatch 'Started the cliamp-rpcd task for this session') {
+    Fail "--start did not start the task:`n$($result.Output)"
   }
+  $task = Get-ScheduledTask -TaskName 'cliamp-rpcd'
+  if (-not $task.Settings.Enabled) {
+    Fail '--start left the task itself disabled'
+  }
+  if ($task.Triggers[0].Enabled) {
+    Fail '--start also enabled the logon trigger'
+  }
+  Assert-TaskRunning '--start'
 
   Remove-TestTask
   $prefix = New-Prefix 'enable'
@@ -363,8 +394,12 @@ func main() {
     Fail '--enable did not leave a registered task'
   }
   if (-not $task.Settings.Enabled) {
-    Fail '--enable left the task disabled at logon'
+    Fail '--enable left the task itself disabled'
   }
+  if (-not $task.Triggers[0].Enabled) {
+    Fail '--enable did not enable the logon trigger'
+  }
+  Assert-TaskRunning '--enable'
 
   # --upgrade runs this same script while the task may be enabled, so a
   # reinstall must not quietly disable a task the user turned on at logon.
@@ -376,7 +411,10 @@ func main() {
   Assert-Code $result 'the reinstall over an enabled task'
   $task = Get-ScheduledTask -TaskName 'cliamp-rpcd'
   if (-not $task.Settings.Enabled) {
-    Fail 'a reinstall disabled a task the user had enabled'
+    Fail 'a reinstall disabled the task itself'
+  }
+  if (-not $task.Triggers[0].Enabled) {
+    Fail 'a reinstall disabled a logon trigger the user had enabled'
   }
   if ($result.Output -notmatch 'still enabled') {
     Fail "a reinstall of an enabled task did not say so:`n$($result.Output)"

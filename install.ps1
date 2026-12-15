@@ -9,10 +9,11 @@
 # published checksum - so a tampered or truncated archive fails rather than
 # being installed.
 #
-# The task is registered but deliberately neither enabled nor started by
-# default: whether the daemon should run, and whether it should run at logon,
-# is the user's decision. --start starts it for this session, --enable starts it
-# now and at logon, and a bare run prints the commands it did not run.
+# The task is registered with its logon trigger disabled, and nothing is
+# started by default: whether the daemon should run, and whether it should run
+# at logon, is the user's decision. --start starts it for this session,
+# --enable enables the logon trigger and starts it, and a bare run prints the
+# commands it did not run.
 #
 # --with-plugin installs the WebAssembly plugin from the same archive through
 # the Cliamp 3 player --preflight resolves. It is opt-in for the same reason as
@@ -177,11 +178,15 @@ function Try-StartTask {
 
 function Try-EnableTask {
   try {
-    Enable-ScheduledTask -TaskName $script:taskName -ErrorAction Stop | Out-Null
+    $task = Get-ScheduledTask -TaskName $script:taskName -ErrorAction Stop
+    foreach ($trigger in $task.Triggers) {
+      $trigger.Enabled = $true
+    }
+    Set-ScheduledTask -TaskName $script:taskName -Trigger $task.Triggers -ErrorAction Stop | Out-Null
     return $true
   } catch {
-    Write-Step "Could not enable the cliamp-rpcd task: $($_.Exception.Message)"
-    Write-Step "  Enable-ScheduledTask -TaskName $script:taskName"
+    Write-Step "Could not enable the cliamp-rpcd logon trigger: $($_.Exception.Message)"
+    Write-Step '  Enable the trigger in Task Scheduler (taskschd.msc).'
     return $false
   }
 }
@@ -190,11 +195,22 @@ function Register-DaemonTask {
   param([string]$Executable, [string]$LogFile)
   $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
   $existing = Get-ScheduledTask -TaskName $script:taskName -ErrorAction SilentlyContinue
-  $wasEnabled = $existing -and $existing.Settings.Enabled
+  $wasEnabled = $false
+  if ($existing -and $existing.Settings.Enabled) {
+    $wasEnabled = $true
+    foreach ($existingTrigger in $existing.Triggers) {
+      if (-not $existingTrigger.Enabled) {
+        $wasEnabled = $false
+      }
+    }
+  }
   $action = New-ScheduledTaskAction -Execute $Executable `
     -Argument ('--log-file "{0}"' -f $LogFile) `
     -WorkingDirectory (Split-Path -Parent $Executable)
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
+  if (-not $wasEnabled) {
+    $trigger.Enabled = $false
+  }
   $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
@@ -209,9 +225,6 @@ function Register-DaemonTask {
     -Settings $settings `
     -Description 'Cliamp Discord Rich Presence bridge' `
     -Force | Out-Null
-  if (-not $wasEnabled) {
-    Disable-ScheduledTask -TaskName $script:taskName | Out-Null
-  }
   return [bool]$wasEnabled
 }
 
@@ -407,20 +420,17 @@ function Main {
     Write-Step 'Enabled the cliamp-rpcd task at logon.'
   } elseif ($started) {
     Write-Step 'Started the cliamp-rpcd task for this session.'
-    Write-Step 'To also start it at logon:'
-    Write-Step "  Enable-ScheduledTask -TaskName $script:taskName"
+    Write-Step 'To also start it at logon, rerun this script with --enable.'
   } elseif ($keptEnabled) {
-    Write-Step 'The logon task was enabled before and is still enabled.'
+    Write-Step 'The logon trigger was enabled before and is still enabled.'
     Write-Step 'To run the new copy now:'
     Write-Step "  Stop-ScheduledTask -TaskName $script:taskName"
     Write-Step "  Start-ScheduledTask -TaskName $script:taskName"
   } else {
-    Write-Step 'The logon task was registered but not started.'
-    Write-Step 'To start it now:'
+    Write-Step 'The logon trigger is disabled and the task is not running.'
+    Write-Step 'To start it for this session:'
     Write-Step "  Start-ScheduledTask -TaskName $script:taskName"
-    Write-Step 'To start it now and at logon:'
-    Write-Step "  Enable-ScheduledTask -TaskName $script:taskName"
-    Write-Step "  Start-ScheduledTask -TaskName $script:taskName"
+    Write-Step 'To start it now and at logon, rerun this script with --enable.'
   }
   if (-not $script:withPlugin) {
     Write-Step ''
