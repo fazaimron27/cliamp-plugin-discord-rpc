@@ -399,6 +399,17 @@ func main() {
   }
   Assert-TaskRunning '--enable over a running task'
 
+  # A second reinstall while the task still runs the pre-copy image is the
+  # case the live runbook hit. The first reinstall moved that image to .old and
+  # could not delete it, so this one cannot move another copy onto the locked
+  # .old. The destination is not in use, so it has to be replaced in place.
+  $result = Install-Staged @('--bin-dir', $prefix)
+  Assert-Code $result 'a second reinstall while the task is running'
+  if ($result.Output -notmatch 'still enabled') {
+    Fail "a second reinstall did not say the trigger stayed enabled:`n$($result.Output)"
+  }
+  Assert-TaskRunning 'a second reinstall while the task is running'
+
   Remove-TestTask
   $prefix = New-Prefix 'enable'
   $result = Install-Staged @('--bin-dir', $prefix, '--enable')
