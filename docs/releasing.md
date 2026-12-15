@@ -11,7 +11,9 @@ the [README](../README.md), not this file.
 
 One tag names the whole release. The `cliamp-rpcd` daemon and
 `discord-rpc.wasm` both carry the same number, and the release workflow refuses
-a tag that disagrees with `version.Number`. There is no per-half version.
+a tag that disagrees with `version.Number`. There is no per-half version. The
+bundled `install.sh` pins the same line, because it is what a release archive's
+own installer downloads.
 
 The number describes the release, not each file. A change that touches only
 the WebAssembly plugin still moves the shared version, because the two halves
@@ -131,6 +133,14 @@ retires it keeps it working and warns once; the next major removes it. A minor
 may add a replacement and call the old name deprecated; it may not make the
 old name fail.
 
+The 2.0 release is that rule carried out. 1.18.0 is the deprecation release: it
+kept the Lua plugin, the `file` transport, and the protocol 2 subscription
+working, and it was where the new install flags and the split update commands
+could be learned. 2.0 removed all of them, which is a major because it drops
+Cliamp 2.x as well as shipped flags and keys. A major that removes a supported
+Cliamp line has to ship with a migration guide; the [2.0
+guide](migrating-to-2.0.md) is the shape it takes.
+
 Check whether a removal is breaking before labelling it. `--rollback` was
 added and removed between two tags, so no release ever shipped it and no user
 ever had it. `git tag --contains <commit>` answers that question; a commit
@@ -156,15 +166,26 @@ Until then, cut a final release or tag nothing.
    - `plugin/plugin.json` (`version`)
    - `install.sh`, twice: the default and the `--version` help
    - `README.md` and `docs/building.md`, in commands and sample output
-3. Run the gates the PR template names:
+   - `discord-rpc.wasm`, rebuilt from `plugin/` so its embedded manifest
+     carries the tag
+
+   The committed wasm is not optional: `cliamp plugins install <repo>@<tag>`
+   fetches it from `raw.githubusercontent.com` at that tag, so whatever is
+   committed is what users download. A release that forgets to rebuild it ships
+   a plugin whose manifest names the previous version.
+3. For a major that drops a Cliamp line or a shipped flag, confirm
+   `docs/migrating-to-VERSION.md` exists and its symptom table matches what
+   the release actually prints. The guide is part of the release, not an
+   afterthought.
+4. Run the gates the PR template names:
 
    ```sh
    gofmt -l .
    go vet ./...
    go test -race -count=1 ./...
    ```
-4. Open the PR from the template, wait for CI, and merge it.
-5. Tag the merge commit, not the branch head:
+5. Open the PR from the template, wait for CI, and merge it.
+6. Tag the merge commit, not the branch head:
 
    ```sh
    git tag -a vX.Y.Z -m vX.Y.Z <merge-sha>
@@ -173,10 +194,10 @@ Until then, cut a final release or tag nothing.
 
    The tag is annotated, and the workflow runs `gh release create
    --verify-tag`, so moving or force-updating it later is not a repair.
-6. The workflow compares the tag with `Number`, builds both architectures,
+7. The workflow compares the tag with `Number`, builds both architectures,
    writes `checksums.txt`, attests the archives, and publishes generated
    notes.
-7. Verify the published release before announcing it: the daemon in the
+8. Verify the published release before announcing it: the daemon in the
    archive prints the version, the bundled `discord-rpc.wasm` manifest agrees,
    `sha256sum -c checksums.txt` passes, and `gh attestation verify <archive>
    --repo <repository>` passes.
