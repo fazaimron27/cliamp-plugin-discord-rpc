@@ -36,7 +36,7 @@ still finds an older `cliamp`, that binary is what the daemon will talk to, and
 ## Build the daemon
 
 ```sh
-git clone --branch v2.1.0 --single-branch \
+git clone --branch v2.2.0 --single-branch \
   https://github.com/fazaimron27/cliamp-plugin-discord-rpc.git
 cd cliamp-plugin-discord-rpc
 go test ./...

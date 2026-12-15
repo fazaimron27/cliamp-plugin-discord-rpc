@@ -2,7 +2,7 @@
   "abi": 1,
   "id": "discord-rpc",
   "name": "Discord RPC",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Publish playback snapshots for the cliamp-rpcd Discord bridge.",
   "events": [
     "app.start",

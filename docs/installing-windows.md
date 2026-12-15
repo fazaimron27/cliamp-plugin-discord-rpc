@@ -32,10 +32,10 @@ Download the Windows zip from the release page:
 ```powershell
 $zip = Join-Path $env:TEMP 'cliamp-rpc.zip'
 Invoke-WebRequest `
-  -Uri https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/download/v2.1.0/cliamp-plugin-discord-rpc_v2.1.0_windows_amd64.zip `
+  -Uri https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/download/v2.2.0/cliamp-plugin-discord-rpc_v2.2.0_windows_amd64.zip `
   -OutFile $zip
 Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:TEMP 'cliamp-rpc')
-cd (Join-Path $env:TEMP 'cliamp-rpc\cliamp-plugin-discord-rpc_v2.1.0_windows_amd64')
+cd (Join-Path $env:TEMP 'cliamp-rpc\cliamp-plugin-discord-rpc_v2.2.0_windows_amd64')
 ```
 
 The zip contains `cliamp-rpcd.exe`, `discord-rpc.wasm`, `install.ps1`,
@@ -68,7 +68,7 @@ does not verify it. Check the release's `checksums.txt`, or verify the GitHub
 Actions provenance:
 
 ```powershell
-gh attestation verify .\cliamp-plugin-discord-rpc_v2.1.0_windows_amd64.zip `
+gh attestation verify .\cliamp-plugin-discord-rpc_v2.2.0_windows_amd64.zip `
   --repo fazaimron27/cliamp-plugin-discord-rpc
 ```
 
@@ -127,7 +127,7 @@ it completed. `LastRunTime 11/30/1999` means it has never run.
 If you did not pass `--with-plugin`, install the plugin on its own:
 
 ```powershell
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.1.0
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.2.0
 ```
 
 Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and permissions, and

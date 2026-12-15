@@ -92,7 +92,7 @@ systemd user unit, macOS a launchd agent; on Windows, download the zip and run
 `install.ps1` instead. See the platform pages for those service commands.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.1.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.2.0/install.sh | sh
 ```
 
 That is the default: the binary and the unit are written, and nothing is started
@@ -101,7 +101,7 @@ is not a terminal, the plugin flags need `--yes` when they are passed this way:
 
 ```sh
 # daemon, plugin, and a service started for this session
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.1.0/install.sh \
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.2.0/install.sh \
   | sh -s -- --with-plugin --yes --start
 ```
 
@@ -111,7 +111,7 @@ Cliamp ask for approval by hand.
 This command downloads code and executes it. To review the installer first:
 
 ```sh
-curl -fsSL -o install.sh https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.1.0/install.sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.2.0/install.sh
 less install.sh
 sh install.sh
 rm install.sh
@@ -121,7 +121,7 @@ The installer:
 
 - Detects `amd64` or `arm64`.
 - Downloads the matching archive from the
-  [v2.1.0 release](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/tag/v2.1.0).
+  [v2.2.0 release](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/releases/tag/v2.2.0).
 - Verifies the archive's GitHub Actions provenance attestation, bound to this
   repository's release workflow.
 - Verifies the archive against the published SHA-256 checksum.
@@ -160,7 +160,7 @@ If you installed the daemon without `--with-plugin`, install the plugin through
 Cliamp:
 
 ```sh
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.1.0
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.2.0
 ```
 
 Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and declared permissions,
@@ -175,7 +175,7 @@ running player loads the module.
 To remove the daemon and service, run the uninstaller:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.1.0/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.2.0/uninstall.sh | sh
 ```
 
 To review the uninstaller first, download it with `curl -fsSL -o uninstall.sh`,
@@ -207,7 +207,7 @@ A successful startup looks like this:
 
 ```text
 $ cliamp-rpcd
-2026/08/14 15:29:59 starting cliamp-rpcd 2.1.0 (Cliamp IPC: /home/user/.config/cliamp/cliamp.sock)
+2026/08/14 15:29:59 starting cliamp-rpcd 2.2.0 (Cliamp IPC: /home/user/.config/cliamp/cliamp.sock)
 2026/08/14 15:30:14 subscribed to Cliamp playback events over IPC v3
 2026/08/14 15:30:18 connected to Discord at /run/user/1000/discord-ipc-0
 ```
@@ -431,7 +431,7 @@ cliamp plugins call discord-rpc check
 be published, the last successful publish, and the last error:
 
 ```text
-plugin        2.1.0
+plugin        2.2.0
 status        playing
 publishable   yes
 last publish  2026-12-13T05:30:00Z
@@ -481,7 +481,7 @@ running. It names the release it installs before it starts:
 
 ```sh
 cliamp-rpcd --upgrade           # the newest daemon release
-cliamp-rpcd --upgrade v2.1.0   # a version you name, including a reinstall
+cliamp-rpcd --upgrade v2.2.0   # a version you name, including a reinstall
 ```
 
 `cliamp-rpcd --update` installs the plugin half alone. It resolves the newest
@@ -586,14 +586,14 @@ what it found:
 ```
 
 ```text
-cliamp-rpcd 2.1.0
+cliamp-rpcd 2.2.0
 
 cliamp    ok    subscribed to plugin.discord-rpc.playback at /home/user/.config/cliamp/cliamp.sock over IPC v3
-plugin    ok    plugin v2.1.0 matches daemon v2.1.0
+plugin    ok    plugin v2.2.0 matches daemon v2.2.0
 discord   fail  Discord IPC unavailable: dial unix /run/user/1000/discord-ipc-0: connect: no such file or directory
 last.fm   ok    the API key was accepted
 config    ok    /home/user/.config/cliamp/config.toml
-release   ok    v2.1.0 is the newest release
+release   ok    v2.2.0 is the newest release
 ```
 
 The line above is the Discord-absent case, which

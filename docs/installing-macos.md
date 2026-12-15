@@ -28,7 +28,7 @@ runs only while that user is logged in.
 Download the tarball for your Mac from the release page and unpack it:
 
 ```sh
-version=v2.1.0
+version=v2.2.0
 case "$(uname -m)" in
   arm64) arch=arm64 ;;
   x86_64) arch=amd64 ;;
@@ -69,8 +69,8 @@ and does not verify it. Compare its SHA-256 with the line for it in the
 release's `checksums.txt`, or verify the GitHub Actions provenance:
 
 ```sh
-shasum -a 256 cliamp-plugin-discord-rpc_v2.1.0_darwin_arm64.tar.gz
-gh attestation verify cliamp-plugin-discord-rpc_v2.1.0_darwin_arm64.tar.gz \
+shasum -a 256 cliamp-plugin-discord-rpc_v2.2.0_darwin_arm64.tar.gz
+gh attestation verify cliamp-plugin-discord-rpc_v2.2.0_darwin_arm64.tar.gz \
   --repo fazaimron27/cliamp-plugin-discord-rpc
 ```
 
@@ -124,7 +124,7 @@ release.
 If you did not pass `--with-plugin`, install the plugin on its own:
 
 ```sh
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.1.0
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.2.0
 ```
 
 Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and permissions, and
