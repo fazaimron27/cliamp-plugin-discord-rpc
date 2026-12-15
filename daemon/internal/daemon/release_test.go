@@ -234,7 +234,7 @@ func TestNewerReleaseWarningNamesTheUpdateCommand(t *testing.T) {
 	for _, want := range []string{
 		newRelease,
 		"v" + version.Number,
-		"cliamp-rpcd --update",
+		"cliamp-rpcd --upgrade --update",
 	} {
 		if !strings.Contains(warning, want) {
 			t.Errorf("warning omits %q:\n%s", want, warning)

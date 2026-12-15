@@ -288,10 +288,13 @@ cliamp-plugin-discord-rpc/
   which runs beside the loop rather than in it so a slow GitHub cannot delay a
   presence update. It also owns the `--check` diagnostic, which probes the same
   transports in isolation and reports them without starting the run loop, and the
-  `--update` command, which installs a release by running that release's own
-  installer rather than by carrying one of its own, drives the plugin half
-  through the Cliamp that owns the socket rather than through `PATH`, and asks
-  that player to reload the new module when it supports one.
+  `--upgrade` and `--update` commands, which install a release by running that
+  release's own installer rather than by carrying one of its own. `--update`
+  drives the plugin half through the Cliamp that owns the socket rather than
+  through `PATH`, and asks that player to reload the new module when it supports
+  one; `--upgrade` installs the daemon alone. 1.x's `--update` installs both and
+  2.0 splits them, so `--upgrade --update` is the spelling that means both on
+  either line.
 - `daemon/internal/style` holds this repository's comment convention, the one
   written for contributors in `docs/comments.md`. It has no API on purpose: a
   convention belongs to no single package, so this one exists to give the guard

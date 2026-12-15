@@ -42,18 +42,7 @@ const presenceRefresh = 15 * time.Second
 // whichever caller happened to construct it.
 func Run(ctx context.Context, cfg config.Config, w io.Writer) error {
 	logger := diag.New(w, "daemon")
-	switch cfg.Transport {
-	case config.TransportFile:
-		logger.Printf("starting cliamp-rpcd %s (state file: %s)", version.Number, cfg.StatePath)
-	default:
-		logger.Printf("starting cliamp-rpcd %s (Cliamp IPC: %s)", version.Number, cfg.CliampSocket)
-	}
-	if warning := cfg.TransportWarning(); warning != "" {
-		logger.Printf("%s", warning)
-	}
-	if cfg.LastFMAPIKey == "" {
-		logger.Printf("Last.fm lookups disabled: plugins.discord-rpc.lastfm_api_key is empty, so MusicBrainz supplies the pages and the residue covers")
-	}
+	logStartup(logger, cfg)
 	go watchReleases(ctx, release.New(), releaseInterval, logger)
 	return run(
 		ctx, cfg,
@@ -64,6 +53,31 @@ func Run(ctx context.Context, cfg config.Config, w io.Writer) error {
 		time.Now,
 		presenceRefresh,
 	)
+}
+
+// logStartup writes the lines that describe the configuration the daemon is
+// about to run with: the source it will read, an override the plugin cannot
+// see, the deprecations 2.0 will remove, and a missing Last.fm key.
+//
+// It exists apart from Run so the lines can be tested without constructing
+// Discord or starting the release check. It runs once, before the loop, which
+// is what keeps a deprecation note from repeating per event.
+func logStartup(logger diag.Logger, cfg config.Config) {
+	switch cfg.Transport {
+	case config.TransportFile:
+		logger.Printf("starting cliamp-rpcd %s (state file: %s)", version.Number, cfg.StatePath)
+	default:
+		logger.Printf("starting cliamp-rpcd %s (Cliamp IPC: %s)", version.Number, cfg.CliampSocket)
+	}
+	if warning := cfg.TransportWarning(); warning != "" {
+		logger.Printf("%s", warning)
+	}
+	for _, note := range cfg.DeprecationNotes() {
+		logger.Printf("%s", note)
+	}
+	if cfg.LastFMAPIKey == "" {
+		logger.Printf("Last.fm lookups disabled: plugins.discord-rpc.lastfm_api_key is empty, so MusicBrainz supplies the pages and the residue covers")
+	}
 }
 
 // newResolver builds the artwork resolver the daemon runs with. It is a

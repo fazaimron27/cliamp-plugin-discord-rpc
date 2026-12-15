@@ -54,6 +54,11 @@ type Config struct {
 	// ShowUpdate asks the caller to install the newest release, or the tag in
 	// ReleaseTag, and exit instead of running the daemon.
 	ShowUpdate bool
+	// ShowUpgrade asks the caller to install only the daemon half of the
+	// newest release, or of the tag in ReleaseTag, and exit instead of
+	// running the daemon. The plugin half needs a player and a trust
+	// approval, so it is a separate switch.
+	ShowUpgrade bool
 	// ReleaseTag is the release to install, named on the command line. It is
 	// empty unless ShowUpdate is set, and it is the tag as the user typed it:
 	// normalizing it, and refusing one older than the running release, belong to
@@ -78,6 +83,10 @@ type Config struct {
 	// StatePath is the state document the file transport reads. The default is
 	// the path v1.4.0 wrote, which an existing legacy install already has.
 	StatePath string
+	// StatePathFromFile is the raw state_path key config.toml carried, or ""
+	// when it did not. StatePath also carries a default, so this is what tells
+	// a chosen path from one this program supplied.
+	StatePathFromFile string
 	// StateMaxAge is how long a document stays live after its last heartbeat.
 	StateMaxAge time.Duration
 }
@@ -130,6 +139,47 @@ func (c Config) TransportWarning() string {
 	)
 }
 
+// DeprecationNotes returns one line per setting this release still honors and
+// 2.0 removes. It is the warning side of the deprecation: 1.x keeps the
+// behavior, and a user who upgrades to 2.0 should recognize every key it
+// names.
+//
+// It reads the raw config.toml values rather than the resolved ones, because a
+// default is not a choice a user made and warning about it would be noise.
+func (c Config) DeprecationNotes() []string {
+	var notes []string
+	if c.deprecatesFileTransport() {
+		notes = append(notes, fmt.Sprintf(
+			"plugins.discord-rpc.transport = %q is deprecated: 1.x honors it and 2.0 removes it, because the WebAssembly plugin always uses %q",
+			c.TransportFromFile, TransportIPC,
+		))
+	}
+	if c.StatePathFromFile != "" {
+		notes = append(notes, "plugins.discord-rpc.state_path is deprecated: 1.x honors it and 2.0 removes it, because the state document existed for Cliamp 1")
+	}
+	return notes
+}
+
+// DeprecatedSettings names the keys in DeprecationNotes, in the same order, for
+// a report line that has room for the names but not the sentences.
+func (c Config) DeprecatedSettings() []string {
+	var settings []string
+	if c.deprecatesFileTransport() {
+		settings = append(settings, "transport")
+	}
+	if c.StatePathFromFile != "" {
+		settings = append(settings, "state_path")
+	}
+	return settings
+}
+
+// deprecatesFileTransport reports whether config.toml chose the transport 2.0
+// removes. An explicit "ipc" is not a deprecation: it is the only transport
+// the WebAssembly plugin has.
+func (c Config) deprecatesFileTransport() bool {
+	return c.TransportFromFile != "" && c.TransportFromFile != TransportIPC
+}
+
 // Load parses command-line arguments, then fills credentials from environment
 // variables and the dedicated [plugins.discord-rpc] Cliamp config section.
 //
@@ -155,7 +205,8 @@ func Load(args []string) (Config, error) {
 	}
 	flags.BoolVar(&cfg.ShowVersion, "version", false, "print the version and exit")
 	flags.BoolVar(&cfg.ShowCheck, "check", false, "probe the runtime environment, report, and exit")
-	flags.BoolVar(&cfg.ShowUpdate, "update", false, "install the newest release, or tag, and restart the service")
+	flags.BoolVar(&cfg.ShowUpdate, "update", false, "install the newest release, or tag, for both halves, and restart the service")
+	flags.BoolVar(&cfg.ShowUpgrade, "upgrade", false, "install the newest daemon release, or tag, and restart the service")
 	flags.StringVar(&cfg.ApplicationID, "app-id", os.Getenv("CLIAMP_DISCORD_APP_ID"), "Discord application `ID` (or CLIAMP_DISCORD_APP_ID)")
 	flags.StringVar(&cfg.CliampSocket, "socket", filepath.Join(home, ".config", "cliamp", "cliamp.sock"), "Cliamp IPC socket `path`")
 	flags.StringVar(&cfg.CliampConfig, "config", filepath.Join(home, ".config", "cliamp", "config.toml"), "Cliamp config file `path` containing Discord RPC credentials")
@@ -176,11 +227,11 @@ func Load(args []string) (Config, error) {
 	if len(rest) == 1 {
 		cfg.ReleaseTag = rest[0]
 	}
-	if cfg.ReleaseTag != "" && !cfg.ShowUpdate {
-		return Config{}, fmt.Errorf("release tag %q needs --update", cfg.ReleaseTag)
+	if cfg.ReleaseTag != "" && !cfg.ShowUpdate && !cfg.ShowUpgrade {
+		return Config{}, fmt.Errorf("release tag %q needs --upgrade or --update", cfg.ReleaseTag)
 	}
-	if cfg.ShowUpdate && (cfg.ShowCheck || cfg.ShowVersion) {
-		return Config{}, errors.New("--update cannot be combined with --check or --version")
+	if (cfg.ShowUpdate || cfg.ShowUpgrade) && (cfg.ShowCheck || cfg.ShowVersion) {
+		return Config{}, errors.New("--upgrade and --update cannot be combined with --check or --version")
 	}
 
 	if cfg.ApplicationID == "" {
@@ -240,10 +291,11 @@ func Load(args []string) (Config, error) {
 			cfg.Transport, cfg.TransportSource, TransportIPC, TransportFile,
 		)
 	}
-	cfg.StatePath, err = readTOMLValue(cfg.CliampConfig, "plugins.discord-rpc", "state_path")
+	cfg.StatePathFromFile, err = readTOMLValue(cfg.CliampConfig, "plugins.discord-rpc", "state_path")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("read state file path: %w", err)
 	}
+	cfg.StatePath = cfg.StatePathFromFile
 	if cfg.StatePath == "" {
 		cfg.StatePath = filepath.Join(home, ".local", "share", "cliamp", "rpc-state.json")
 	}

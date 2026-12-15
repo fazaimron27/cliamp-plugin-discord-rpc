@@ -382,9 +382,9 @@ func restart(ctx context.Context, deps upgradeDeps, out io.Writer) {
 	reportLine(out, "ok", "service", "restarted "+serviceName)
 }
 
-// upgrade is the whole of --update: validate an explicit tag, preflight the
-// tools, resolve the tag if none was given, install the daemon, install the
-// plugin, restart.
+// upgrade is the whole of --upgrade and --update: validate an explicit tag,
+// preflight the tools, resolve the tag if none was given, install the daemon,
+// install the plugin, restart.
 //
 // The order is the spec's and it is fixed. The first two make no request and the
 // third is the only one that does, so a bad tag or a missing command is answered
@@ -395,7 +395,18 @@ func restart(ctx context.Context, deps upgradeDeps, out io.Writer) {
 // the plugin step runs, so a failed plugin would leave a new daemon to be started
 // against the plugin it no longer matches, which is the state this command
 // exists to avoid.
+//
+// The plugin step runs only under --update, and only because 1.x still spells
+// "both halves" that way. --upgrade is the daemon half alone: it has neither a
+// player to install through nor a trust approval to relay, so it skips the
+// plugin and restarts the unit rather than leaving it on the binary it replaced.
+// 1.x's --update prints one note naming --upgrade --update, the spelling that
+// means both here and in 2.0, where --update becomes the plugin half alone.
 func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Writer) int {
+	if cfg.ShowUpdate && !cfg.ShowUpgrade {
+		fmt.Fprintln(out, "note: in 2.0 --update installs only the plugin;")
+		fmt.Fprintln(out, "      use --upgrade --update to install both")
+	}
 	target, ok := explicitTag(cfg.ReleaseTag, out)
 	if !ok {
 		return 1
@@ -420,6 +431,10 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 	fmt.Fprintf(out, "installing %s into %s, then restarting %s\n", tag(target), binDir, serviceName)
 	if code := installRelease(ctx, target, binDir, deps, out); code != 0 {
 		return code
+	}
+	if !cfg.ShowUpdate {
+		restart(ctx, deps, out)
+		return 0
 	}
 	pluginInstalled := installPlugin(ctx, target, cfg.CliampSocket, deps, out)
 	if pluginInstalled {
