@@ -87,3 +87,45 @@ func TestDiscordConnectNamesThePipeThatRefusedIt(t *testing.T) {
 		t.Fatalf("error does not name the pipe that refused us: %v", err)
 	}
 }
+
+// Quitting Discord closes the pipe; relaunching it publishes a new one under the
+// same name. The client has to let go of the dead connection and walk the
+// candidates again, because the alternative is presence that stays gone until
+// the daemon itself is restarted -- the restart this test exists to make
+// unnecessary. The pipe the connection went with is closed first, and the
+// second exchange is served by a listener opened on the same name.
+func TestDiscordClientReconnectsAfterThePipeRestarts(t *testing.T) {
+	listener := listenDiscordPipe(t)
+	done := serveDiscordHandshake(listener)
+
+	client := discord.NewClient("123", diag.Discard())
+	if err := client.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SetActivity(&presence.Activity{Details: "Track"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	listener = listenDiscordPipe(t)
+	done = serveDiscordHandshake(listener)
+	if err := client.Connect(context.Background()); err != nil {
+		t.Fatalf("Connect() after Discord restarted: %v", err)
+	}
+	defer client.Close()
+	if err := client.SetActivity(&presence.Activity{Details: "Track"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1320,6 +1320,32 @@ func TestRunReportsAnOutageFoundWhileQuiet(t *testing.T) {
 	}
 }
 
+// A socket that dies after the card was already cleared is the quietest
+// disconnect there is. The player is stopped, so no snapshot is coming, and the
+// daemon has already told Discord to clear, so nothing it wants is different
+// either. The only thing left that can find the dead socket is the daemon's own
+// clock, and a quiet path that stops its timer every time it publishes "clear"
+// never comes back round to look. This is the restart a restart of the daemon
+// paid for on Windows: the card is already clear and the player is already
+// silent, so the socket going away underneath is the only event there is.
+func TestRunReconnectsAfterADeadSocketWhileAlreadyCleared(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "cliamp.sock")
+	session := serveCliampSession(t, socket)
+	client := newFakeDiscord()
+	startDaemonWith(t, socket, noArtwork{}, 50*time.Millisecond, client, diag.Discard())
+
+	session.publish(t, stoppedSnapshot("Track"))
+	waitFor(t, "the daemon to clear Discord", func() bool {
+		return client.clearCount() >= 1
+	})
+
+	client.losesSocket()
+
+	waitFor(t, "the daemon to find the dead socket without a Cliamp event", func() bool {
+		return client.teardowns() >= 1
+	})
+}
+
 // artworkRequest is where the card's coverage is decided. The provider must own
 // both links and an image must already be known before Last.fm can be skipped;
 // a missing artist route or an unpublishable cover leaves a field open, and the
