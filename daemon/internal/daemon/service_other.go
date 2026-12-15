@@ -1,10 +1,10 @@
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin
 
 package daemon
 
 // This file is the service seam on platforms whose service manager work has not
-// landed. macOS restarts a LaunchAgent from M2; until then an install succeeds
-// and says plainly that the running daemon was not restarted.
+// landed. Linux, macOS, and Windows have their own files; an install elsewhere
+// succeeds and says plainly that the running daemon was not restarted.
 
 import (
 	"context"

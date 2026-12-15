@@ -234,4 +234,95 @@ case "$output" in
   *) fail "the daemon-only install did not print the plugin command: $output" ;;
 esac
 
+
+# macOS has no systemd. The installer picks the branch from uname, so the shell
+# half is exercised on the Linux runner with a stub uname and launchctl; the Go
+# service seam has its own macOS job. The launchd agent is staged by default and
+# only copied into ~/Library/LaunchAgents by --enable, because an agent there is
+# loaded at every login whether or not this installer bootstrapped it.
+darwin_dir="$work/darwin"
+mkdir -p "$darwin_dir"
+cat >"$darwin_dir/uname" <<'STUB'
+#!/bin/sh
+case "$1" in
+  -m) printf 'arm64\n' ;;
+  *) printf 'Darwin\n' ;;
+esac
+STUB
+cat >"$darwin_dir/launchctl" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$0 $*" >>"$CALLS"
+case "$1" in
+  print) exit "${STUB_PRINT_STATUS:-1}" ;;
+esac
+exit 0
+STUB
+chmod 755 "$darwin_dir/uname" "$darwin_dir/launchctl"
+darwin_path="$darwin_dir:$stub_dir:$PATH"
+login_dir="$work/home/Library/LaunchAgents"
+
+: >"$work/calls"
+prefix=$(new_prefix darwindefault)
+output=$(run_install "$stage/install.sh" "$darwin_path" --bin-dir "$prefix/bin" --service-dir "$prefix/systemd")
+[ -x "$prefix/bin/cliamp-rpcd" ] || fail "the macOS install did not write the binary"
+[ -f "$prefix/systemd/cliamp-rpcd.plist" ] || fail "the macOS install did not write the agent"
+[ ! -e "$prefix/systemd/cliamp-rpcd.service" ] || fail "the macOS install wrote a systemd unit"
+if grep -q launchctl "$work/calls"; then
+  fail "the default macOS install loaded the agent: $(cat "$work/calls")"
+fi
+if [ -e "$login_dir/cliamp-rpcd.plist" ]; then
+  fail "the default macOS install put the agent in the login directory"
+fi
+grep -Fq "<string>$prefix/bin/cliamp-rpcd</string>" "$prefix/systemd/cliamp-rpcd.plist" ||
+  fail "the agent does not run the installed binary: $(cat "$prefix/systemd/cliamp-rpcd.plist")"
+case "$output" in
+  *"launchctl bootstrap gui/"*) ;;
+  *) fail "the macOS install did not print the command it did not run: $output" ;;
+esac
+
+: >"$work/calls"
+prefix=$(new_prefix darwinstart)
+run_install "$stage/install.sh" "$darwin_path" --bin-dir "$prefix/bin" --service-dir "$prefix/systemd" \
+  --start >/dev/null
+if ! grep -Fq -- "$darwin_dir/launchctl bootstrap gui/$(id -u) $prefix/systemd/cliamp-rpcd.plist" "$work/calls"; then
+  fail "--start did not bootstrap the staged agent: $(cat "$work/calls")"
+fi
+if [ -e "$login_dir/cliamp-rpcd.plist" ]; then
+  fail "--start enabled the agent at login"
+fi
+
+: >"$work/calls"
+prefix=$(new_prefix darwinenable)
+run_install "$stage/install.sh" "$darwin_path" --bin-dir "$prefix/bin" --service-dir "$prefix/systemd" \
+  --enable >/dev/null
+[ -f "$login_dir/cliamp-rpcd.plist" ] || fail "--enable did not install the login agent"
+if ! grep -Fq -- "$darwin_dir/launchctl bootstrap gui/$(id -u) $login_dir/cliamp-rpcd.plist" "$work/calls"; then
+  fail "--enable did not bootstrap the login agent: $(cat "$work/calls")"
+fi
+
+# A reinstall, which is what --upgrade runs, has to keep the login choice: the
+# staged agent changes with --bin-dir, and the copy launchd reads at login has
+# to match it or the next login runs the old program path.
+prefix=$(new_prefix darwinupgrade)
+run_install "$stage/install.sh" "$darwin_path" --bin-dir "$prefix/bin" --service-dir "$prefix/systemd" \
+  --enable >/dev/null
+printf 'stale\n' >"$login_dir/cliamp-rpcd.plist"
+run_install "$stage/install.sh" "$darwin_path" --bin-dir "$prefix/bin" --service-dir "$prefix/systemd" >/dev/null
+if grep -q stale "$login_dir/cliamp-rpcd.plist"; then
+  fail "a reinstall left the login agent stale"
+fi
+if ! grep -Fq "<string>$prefix/bin/cliamp-rpcd</string>" "$login_dir/cliamp-rpcd.plist"; then
+  fail "a reinstall did not keep the login agent pointing at the installed binary"
+fi
+
+: >"$work/calls"
+HOME="$work/home" PATH="$darwin_path" CALLS="$work/calls" \
+  sh "$root/uninstall.sh" --bin-dir "$prefix/bin" --service-dir "$prefix/systemd" >/dev/null
+if ! grep -Fq -- "$darwin_dir/launchctl bootout gui/$(id -u)/com.fazaimron27.cliamp-rpcd" "$work/calls"; then
+  fail "the macOS uninstall did not boot out the agent: $(cat "$work/calls")"
+fi
+[ ! -e "$prefix/bin/cliamp-rpcd" ] || fail "the macOS uninstall left the binary"
+[ ! -e "$prefix/systemd/cliamp-rpcd.plist" ] || fail "the macOS uninstall left the staged agent"
+[ ! -e "$login_dir/cliamp-rpcd.plist" ] || fail "the macOS uninstall left the login agent"
+
 printf 'install_test.sh: ok\n'

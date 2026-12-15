@@ -645,6 +645,24 @@ func TestUpdateChecksOnlyTheWindowsTools(t *testing.T) {
 	}
 }
 
+// The macOS installer verifies the checksum with shasum, which is the BSD name
+// its base system has, so a Mac is refused for lacking that and not for lacking
+// the GNU sha256sum it never had.
+func TestUpdateChecksTheDarwinTools(t *testing.T) {
+	h := newHarness()
+	h.deps.goos = "darwin"
+	h.deps.lookPath = lookPathWithout("shasum")
+
+	code := h.upgrade(config.Config{ShowUpgrade: true})
+
+	if code == 0 {
+		t.Fatalf("exit code = 0 without shasum:\n%s", h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "required command not found: shasum") {
+		t.Fatalf("output does not name shasum:\n%s", h.out.String())
+	}
+}
+
 // A release host that cannot answer, and one whose installer for the tag does not
 // exist, both stop the run before a child process exists. The two are different
 // requests reached by different paths, so they are two cases: the first never gets
