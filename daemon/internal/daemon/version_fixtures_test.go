@@ -22,6 +22,12 @@ import (
 // newerLine and olderLine derive a release line one step from the daemon's own
 // instead of hardcoding one, so a version bump cannot leave a fixture asserting
 // a pairing whose sides have since moved apart.
+//
+// At a major's first release there is no lower minor within that major, so
+// olderLine steps back a whole major and the pairing is Unsupported rather than
+// PluginBehind. A caller that names an expected relation would then be wrong
+// about its own fixture, so callers derive the relation with version.Relate and
+// assert the sentence and exit code that relation earns.
 func newerLine(t *testing.T) string {
 	t.Helper()
 	return mustShiftLine(t, version.Number, 1)

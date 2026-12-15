@@ -191,16 +191,17 @@ func TestCheckWarnsWhenNoLastFMKeyIsConfigured(t *testing.T) {
 
 // A skewed plugin version names the half that is behind — the plugin or the
 // daemon — while still passing, exactly as the running daemon warns rather than
-// fails. The versions are derived from the daemon's own line, so these cases
-// hold at any release rather than encoding today's version.
+// fails. A pairing from another major is the exception: no update to one half
+// repairs it, so the check fails instead. The versions are derived from the
+// daemon's own line, and the expected sentence and exit code follow the relation
+// those fixtures actually produce, so the cases hold at any release.
 func TestCheckNamesTheStaleHalfOnVersionSkew(t *testing.T) {
 	tests := []struct {
-		name           string
-		pluginVersion  string
-		expectedPhrase string
+		name          string
+		pluginVersion string
 	}{
-		{"plugin behind", olderLine(t), "the plugin is the half that is behind"},
-		{"daemon behind", newerLine(t), "the daemon is the half that is behind"},
+		{"older line", olderLine(t)},
+		{"daemon line", newerLine(t)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -210,11 +211,16 @@ func TestCheckNamesTheStaleHalfOnVersionSkew(t *testing.T) {
 			var out bytes.Buffer
 			code := check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
 
-			if code != 0 {
-				t.Fatalf("exit code = %d, want 0\n%s", code, out.String())
+			relation := version.Relate(test.pluginVersion, version.Number)
+			wantCode := 0
+			if relation == version.Unsupported {
+				wantCode = 1
 			}
-			if !strings.Contains(out.String(), test.expectedPhrase) {
-				t.Fatalf("report does not say %q:\n%s", test.expectedPhrase, out.String())
+			if code != wantCode {
+				t.Fatalf("exit code = %d, want %d\n%s", code, wantCode, out.String())
+			}
+			if want := version.Explain(relation, test.pluginVersion, version.Number); !strings.Contains(out.String(), want) {
+				t.Fatalf("report does not say %q:\n%s", want, out.String())
 			}
 		})
 	}
@@ -246,17 +252,17 @@ func TestCheckFailsOnAnUnsupportedPlayerLine(t *testing.T) {
 // did once, and each rewording had to be discovered by reading the other.
 func TestVersionMessagingSpeaksWithOneVoice(t *testing.T) {
 	tests := []struct {
-		name     string
-		relation version.Relation
-		plugin   string
+		name   string
+		plugin string
 	}{
-		{"plugin behind", version.PluginBehind, olderLine(t)},
-		{"daemon behind", version.DaemonBehind, newerLine(t)},
-		{"unsupported major", version.Unsupported, nextMajorLine(t)},
+		{"older line", olderLine(t)},
+		{"daemon line", newerLine(t)},
+		{"next major", nextMajorLine(t)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			explained := version.Explain(test.relation, test.plugin, version.Number)
+			relation := version.Relate(test.plugin, version.Number)
+			explained := version.Explain(relation, test.plugin, version.Number)
 
 			var watch versionWatch
 			if warning := watch.observe(test.plugin); !strings.Contains(warning, explained) {
@@ -276,7 +282,8 @@ func TestVersionMessagingSpeaksWithOneVoice(t *testing.T) {
 
 // The report names the command due for each half. The release line is the
 // daemon's, so a newer release there names --upgrade; the plugin line is the
-// plugin's, so a plugin behind names --update. Naming both flags everywhere
+// plugin's, so a plugin behind names --update, while a plugin from another major
+// needs both halves and names --upgrade --update. Naming both flags everywhere
 // would leave a reader to work out which half a line was about.
 func TestCheckNamesTheCommandDue(t *testing.T) {
 	newRelease := patchAheadLine(t)
@@ -291,8 +298,12 @@ func TestCheckNamesTheCommandDue(t *testing.T) {
 	cfg := config.Config{ApplicationID: config.DefaultApplicationID, CliampSocket: socket}
 	var out bytes.Buffer
 	check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
-	if !strings.Contains(out.String(), "cliamp-rpcd --update") {
-		t.Fatalf("the plugin line does not name --update:\n%s", out.String())
+	want := "cliamp-rpcd --update"
+	if version.Relate(pluginLine, version.Number) == version.Unsupported {
+		want = "cliamp-rpcd --upgrade --update"
+	}
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("the plugin line does not name %s:\n%s", want, out.String())
 	}
 }
 
