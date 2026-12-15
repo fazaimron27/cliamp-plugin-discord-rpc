@@ -166,6 +166,44 @@ jobs:
       - name: Build the daemon
         run: go build -o "$env:RUNNER_TEMP\cliamp-rpcd.exe" ./daemon/cmd/cliamp-rpcd
 
+  macos:
+    name: macOS runtime
+    # The xucred peer check and the sysctl process lookup only exist on macOS,
+    # so this is the job that runs them. The runtime packages are tested here,
+    # and vet and the build cover every package, so the build-tagged files keep
+    # compiling on Darwin even where the tests stay on Linux.
+    #
+    # Pinned like the other images: macos-latest follows Apple's newest major
+    # release, which would change this job's OS without a commit here.
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run tests
+        # TMPDIR is shortened to /tmp/t because macOS AF_UNIX paths are capped
+        # near 104 bytes, and a long test name under a normal temp directory
+        # exceeds that. The daemon package is left to Linux: its update tests
+        # assert systemd commands, and macOS restart behavior arrives with M2.
+        run: |
+          export TMPDIR=/tmp/t
+          mkdir -p "$TMPDIR"
+          packages=$(go list ./... | grep -v '/daemon/internal/daemon$')
+          go test $packages
+
+      - name: Vet every package for macOS
+        run: go vet ./...
+
+      - name: Build the daemon
+        run: go build -o "$RUNNER_TEMP/cliamp-rpcd" ./daemon/cmd/cliamp-rpcd
+
   windows-archive:
     name: Windows archive
     needs: validate
