@@ -292,6 +292,8 @@ func TestLoadRejectsContradictoryModes(t *testing.T) {
 	for _, args := range [][]string{
 		{"--update", "--check"},
 		{"--update", "--version"},
+		{"--upgrade", "--check"},
+		{"--upgrade", "--version"},
 	} {
 		if _, err := config.Load(args); err == nil {
 			t.Fatalf("Load(%v) accepted contradictory modes", args)
@@ -452,4 +454,103 @@ func TestConfigArtworkSettingsPrecedence(t *testing.T) {
 			t.Fatalf("artwork settings = %q, %q; want the built-in defaults", cfg.LargeImage, cfg.LargeText)
 		}
 	})
+}
+
+// 2.0 removes the file transport and the state document. 1.x still honors
+// them, so the warning names the keys the user actually wrote and the major
+// that removes them.
+func TestDeprecationNotesNameLegacySettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_DISCORD_APP_ID", "")
+	t.Setenv("CLIAMP_DISCORD_LASTFM_API_KEY", "")
+	path := filepath.Join(home, "config.toml")
+	data := "[plugins.discord-rpc]\ntransport = \"file\"\nstate_path = \"/tmp/rpc-state.json\"\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load([]string{"--config", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := cfg.DeprecationNotes()
+	if len(notes) != 2 {
+		t.Fatalf("DeprecationNotes() = %q, want two notes", notes)
+	}
+	joined := strings.Join(notes, "\n")
+	for _, want := range []string{"transport", "state_path", "2.0"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the notes do not name %q:\n%s", want, joined)
+		}
+	}
+	settings := cfg.DeprecatedSettings()
+	if len(settings) != 2 || settings[0] != "transport" || settings[1] != "state_path" {
+		t.Errorf("DeprecatedSettings() = %q, want transport and state_path", settings)
+	}
+}
+
+// A config that keeps the current transport is not deprecated, and neither is
+// an absent file: the warning is about settings a user chose, not about the
+// defaults 1.x would use anyway.
+func TestDeprecationNotesIgnoreCurrentSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_DISCORD_APP_ID", "")
+	t.Setenv("CLIAMP_DISCORD_LASTFM_API_KEY", "")
+	path := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(path, []byte("[plugins.discord-rpc]\ntransport = \"ipc\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load([]string{"--config", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := cfg.DeprecationNotes(); len(notes) != 0 {
+		t.Errorf("DeprecationNotes() = %q, want none for the ipc transport", notes)
+	}
+
+	empty, err := config.Load([]string{"--config", filepath.Join(home, "absent.toml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := empty.DeprecationNotes(); len(notes) != 0 {
+		t.Errorf("DeprecationNotes() = %q, want none without a config file", notes)
+	}
+}
+
+// --upgrade is the daemon half on its own. It is a mode like --update, so it
+// takes a tag and combines with --update but not with the answer-only modes.
+func TestLoadAcceptsTheUpgradeMode(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLIAMP_DISCORD_APP_ID", "")
+	t.Setenv("CLIAMP_DISCORD_LASTFM_API_KEY", "")
+	tests := []struct {
+		name   string
+		args   []string
+		tag    string
+		update bool
+	}{
+		{"upgrade with no tag", []string{"--upgrade"}, "", false},
+		{"upgrade with a tag", []string{"--upgrade", "v1.12.0"}, "v1.12.0", false},
+		{"upgrade and update", []string{"--upgrade", "--update"}, "", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := config.Load(test.args)
+			if err != nil {
+				t.Fatalf("Load(%v): %v", test.args, err)
+			}
+			if !cfg.ShowUpgrade {
+				t.Error("ShowUpgrade = false, want true")
+			}
+			if cfg.ShowUpdate != test.update {
+				t.Errorf("ShowUpdate = %v, want %v", cfg.ShowUpdate, test.update)
+			}
+			if cfg.ReleaseTag != test.tag {
+				t.Errorf("ReleaseTag = %q, want %q", cfg.ReleaseTag, test.tag)
+			}
+		})
+	}
 }

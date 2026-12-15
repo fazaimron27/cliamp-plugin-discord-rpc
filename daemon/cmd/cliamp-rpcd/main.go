@@ -56,7 +56,7 @@ func main() {
 		os.Exit(code)
 	}
 
-	if cfg.ShowUpdate {
+	if cfg.ShowUpdate || cfg.ShowUpgrade {
 		code := daemon.Update(ctx, cfg)
 		stop()
 		os.Exit(code)

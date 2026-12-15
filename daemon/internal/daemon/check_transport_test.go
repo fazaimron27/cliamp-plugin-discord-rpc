@@ -8,6 +8,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -194,6 +195,41 @@ func TestCheckReportsEveryProbeForTheFileTransport(t *testing.T) {
 	for _, probe := range []string{"cliamp", "plugin", "discord", "last.fm", "transport", "config"} {
 		if !strings.Contains(report, probe) {
 			t.Errorf("report omits the %s probe:\n%s", probe, report)
+		}
+	}
+}
+
+// 2.0 removes the file transport and the state document. 1.x keeps them and
+// warns here, because --check is where a user looks when the card stops.
+func TestCheckWarnsOnLegacyTransportSettings(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "rpc-state.json")
+	writeStateDocument(t, statePath, map[string]any{"title": "Playing", "plugin_version": version.Number})
+	configPath := filepath.Join(dir, "config.toml")
+	data := "[plugins.discord-rpc]\ntransport = \"file\"\nstate_path = \"" + statePath + "\"\n"
+	if err := os.WriteFile(configPath, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := stateFileConfig(statePath)
+	cfg.CliampConfig = configPath
+	cfg.TransportFromFile = "file"
+	cfg.StatePathFromFile = statePath
+
+	code, report := runCheckReport(t, cfg)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", code, report)
+	}
+	line, ok := lineFor(report, "config")
+	if !ok {
+		t.Fatalf("the report has no config line:\n%s", report)
+	}
+	if !strings.Contains(line, "warn") {
+		t.Fatalf("config line = %q, want warn", line)
+	}
+	for _, want := range []string{"transport", "state_path", "2.0"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("config line = %q, want it to name %q", line, want)
 		}
 	}
 }

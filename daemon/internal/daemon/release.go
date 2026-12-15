@@ -84,12 +84,13 @@ func watchReleases(ctx context.Context, check releaseChecker, interval time.Dura
 //
 // It names the one command that installs both halves. It used to name one command
 // per half, which was two chances to update one of them and be left with the
-// mismatched pairing this project's version check exists to warn about; the flag
-// it names now drives both, and it restarts the daemon the user would otherwise
-// have had to remember to restart themselves.
+// mismatched pairing this project's version check exists to warn about; the
+// flags it names drive both, and the restart follows. It spells both flags
+// rather than --update alone because 2.0 gives --update the plugin half only,
+// so the combined form is the one that keeps this meaning on either line.
 func newerReleaseWarning(tag string) string {
 	return fmt.Sprintf(
-		"a newer release exists: %s, and this daemon is v%s. Update both halves with: cliamp-rpcd --update",
+		"a newer release exists: %s, and this daemon is v%s. Update both halves with: cliamp-rpcd --upgrade --update",
 		tag, version.Number,
 	)
 }

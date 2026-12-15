@@ -51,6 +51,15 @@ and [Releasing](docs/releasing.md) for maintainers.
 
 ## Compatibility
 
+The Lua plugin and the `file` transport are deprecated. 1.x still installs and
+honors them; 2.0 removes both, because Cliamp 3 loads WebAssembly plugins only
+and publishes playback over IPC only. If you are on Cliamp 2.x or on
+`transport = "file"`, this is the release line to stay on deliberately, and
+[the 2.0 plan](https://github.com/fazaimron27/cliamp-plugin-discord-rpc/issues/159)
+is where the removal is tracked. Starting with 1.18 the daemon logs a warning
+for each legacy setting it still honors, and `--check` reports the same warning
+on its `config` line.
+
 Which half of the plugin you install depends on the Cliamp version you run, and
 on whether that version is a release or a Cliamp 3 build:
 
@@ -60,11 +69,12 @@ on whether that version is a release or a Cliamp 3 build:
   3 ships, this path is for builds of the official `main` branch.
 - **Cliamp 2.x (current release):** install the Lua plugin from this repository.
   Cliamp 2 loads `discord-rpc.lua` and ignores the WebAssembly file. 2.5 is the
-  latest release, and this is also the default `ipc` transport.
+  latest release, and this is also the default `ipc` transport. This is the last
+  major line to carry the Lua half.
 - **Cliamp v1.x:** install the Lua plugin and set
   [`transport = "file"`](#choose-the-playback-transport). The plugin writes a
   state document instead of publishing one, so it asks nothing of Cliamp beyond
-  `cliamp.fs`, and the daemon reads that document.
+  `cliamp.fs`, and the daemon reads that document. 2.0 removes this transport.
 
 The plugin API the default transport needs — retained plugin events published
 over IPC — first shipped in Cliamp v2. No v1 release carries it, so on a v1
@@ -254,7 +264,8 @@ WebAssembly plugin for Cliamp 3 builds publishes only over IPC.
 
 Run `~/.local/bin/cliamp-rpcd --help` for all daemon options, `--version` to
 print the release and exit, `--check` to probe the environment before starting,
-or `--update` to install a newer release.
+`--upgrade` to install a newer daemon release, or `--upgrade --update` to
+install both halves.
 
 If the daemon logs a warning that the plugin and daemon versions do not match,
 the two halves came from different release lines. The warning names the half that
@@ -564,6 +575,27 @@ cliamp-rpcd --update           # the newest release
 cliamp-rpcd --update v1.17.3   # a version you name, including a reinstall
 ```
 
+`cliamp-rpcd --upgrade` installs the daemon half only. It is the same download,
+verification, and restart, without the plugin step:
+
+```sh
+cliamp-rpcd --upgrade          # the newest daemon release
+cliamp-rpcd --upgrade v1.17.3  # a version you name
+```
+
+The command is split because the two halves need different things: the daemon
+installs from a verified archive, while the plugin needs a running Cliamp and the
+trust approval that comes with installing a wasm module. 2.0 changes `--update`
+to mean the plugin half alone. To install both halves on either line, name both
+flags, which keeps that meaning in 1.x and in 2.0:
+
+```sh
+cliamp-rpcd --upgrade --update # both halves, daemon first
+```
+
+1.18's `--update` still installs both and prints a note naming that combined
+command. Update notes for 1.17.x teach the same spelling.
+
 It installs forward only. Nothing keeps the binary being replaced, so a tag older
 than the running release is refused rather than installed, and there is no command
 that goes back: an older release is only reachable from GitHub, by hand.
@@ -596,9 +628,9 @@ Separately from that comparison, the daemon asks GitHub once a day whether a new
 release of this project exists, and logs a line the first time it sees one. That
 line compares all three components, so a patch release is reported there even
 though the mismatch warning stays quiet about it, and it names the way to act on
-it: `cliamp-rpcd --update`. A machine that is offline logs the failed check once
-and then stays quiet until it can reach GitHub again. `--check` reports the same
-answer as its last line, and never fails because of it.
+it: `cliamp-rpcd --upgrade --update`. A machine that is offline logs the failed
+check once and then stays quiet until it can reach GitHub again. `--check`
+reports the same answer as its last line, and never fails because of it.
 
 ### Optional systemd user service
 

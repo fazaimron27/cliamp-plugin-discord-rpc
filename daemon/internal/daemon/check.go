@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/artwork"
@@ -96,7 +97,9 @@ func Check(ctx context.Context, cfg config.Config) int {
 // so the probe reported ok for a path that contributes nothing. Reading it is
 // what Load does, so reading it is what this reports on. An unusable config is
 // still not a hard failure, since the built-in defaults are a working
-// configuration, so it warns and the exit code stays 0.
+// configuration, so it warns and the exit code stays 0. A setting the next major
+// removes is reported here for the same reason: it works today, and the user
+// should learn the key's name while it still does.
 //
 // The report goes to stdout without timestamps, matching --version: it is a
 // result to read or pipe, not a log.
@@ -178,7 +181,9 @@ func check(ctx context.Context, cfg config.Config, client discordClient, resolve
 		line("ok", "last.fm", "the API key was accepted")
 	}
 
-	if _, err := os.ReadFile(cfg.CliampConfig); err != nil {
+	if settings := cfg.DeprecatedSettings(); len(settings) > 0 {
+		line("warn", "config", fmt.Sprintf("%s deprecated in %s, removed in 2.0", strings.Join(settings, ", "), cfg.CliampConfig))
+	} else if _, err := os.ReadFile(cfg.CliampConfig); err != nil {
 		var pathError *os.PathError
 		if errors.As(err, &pathError) {
 			err = pathError.Err
