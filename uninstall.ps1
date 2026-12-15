@@ -95,6 +95,7 @@ function Main {
   Remove-Task
   $executable = Join-Path $script:binDir 'cliamp-rpcd.exe'
   $backup = Join-Path $script:binDir '.cliamp-rpcd.exe.old'
+  $staged = Join-Path $script:binDir '.cliamp-rpcd.exe.new'
   for ($attempt = 0; $attempt -lt 20; $attempt++) {
     Remove-Item -LiteralPath $executable -Force -ErrorAction SilentlyContinue
     if (-not (Test-Path -LiteralPath $executable)) {
@@ -103,6 +104,7 @@ function Main {
     Start-Sleep -Milliseconds 250
   }
   Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $executable) {
     Fail "could not remove $executable; stop any running cliamp-rpcd process and rerun"
   }

@@ -145,20 +145,40 @@ function Resolve-Source {
 
 function Install-Binary {
   param([string]$Source, [string]$Destination)
-  $backup = Join-Path (Split-Path -Parent $Destination) ('.' + (Split-Path -Leaf $Destination) + '.old')
+  $directory = Split-Path -Parent $Destination
+  $leaf = Split-Path -Leaf $Destination
+  $backup = Join-Path $directory ('.' + $leaf + '.old')
+  $staged = Join-Path $directory ('.' + $leaf + '.new')
   if (Test-Path -LiteralPath $backup) {
     Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
   }
-  if (Test-Path -LiteralPath $Destination) {
-    Move-Item -LiteralPath $Destination -Destination $backup -Force
-    try {
-      Copy-Item -LiteralPath $Source -Destination $Destination -Force
-    } catch {
-      Move-Item -LiteralPath $backup -Destination $Destination -Force
-      throw
-    }
-  } else {
+  if (Test-Path -LiteralPath $staged) {
+    Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+  }
+  if (-not (Test-Path -LiteralPath $Destination)) {
     Copy-Item -LiteralPath $Source -Destination $Destination -Force
+    return
+  }
+  if (Test-Path -LiteralPath $backup) {
+    # The previous install moved the running image here and could not delete
+    # it, so it is still locked. Nothing runs the destination, which is the
+    # copy that install wrote, so replace it through a staged file instead of
+    # moving it onto the locked backup. A second reinstall before a restart
+    # takes this path.
+    Copy-Item -LiteralPath $Source -Destination $staged -Force
+    try {
+      Move-Item -LiteralPath $staged -Destination $Destination -Force
+    } finally {
+      Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+    }
+    return
+  }
+  Move-Item -LiteralPath $Destination -Destination $backup -Force
+  try {
+    Copy-Item -LiteralPath $Source -Destination $Destination -Force
+  } catch {
+    Move-Item -LiteralPath $backup -Destination $Destination -Force
+    throw
   }
   if (Test-Path -LiteralPath $backup) {
     Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
