@@ -1,10 +1,10 @@
 // Package version is the release identity of the daemon and its Cliamp plugin.
 package version
 
-// This file is that identity: the one version constant the Lua manifest, the
-// release tag, and the bundled installer all restate, plus the functions that
-// compare a plugin's release line against the daemon's and word the result for
-// the daemon's warning and the --check report.
+// This file is that identity: the one version constant the WebAssembly plugin
+// manifest, the release tag, and the bundled installer all restate, plus the
+// functions that compare a plugin's release line against the daemon's and word
+// the result for the daemon's warning and the --check report.
 
 import (
 	"fmt"
@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-// Number is the released version of this project. The Lua plugin manifest and
-// the release tag must carry the same value; install.sh is bundled into release
-// archives and pins the same line, so bump all of them together.
+// Number is the released version of this project. The WebAssembly plugin
+// manifest and the release tag must carry the same value; install.sh is bundled
+// into release archives and pins the same line, so bump all of them together.
 const Number = "1.18.0"
 
 // UserAgent is the client string every HTTP request from this program carries.
@@ -41,6 +41,10 @@ const (
 	// DaemonBehind means the daemon is on an older line than the plugin, so the
 	// daemon is the half to replace.
 	DaemonBehind
+	// Unsupported means the halves are on different major lines, which no
+	// patch or minor can reconcile: the pairing contract changed, so the
+	// plugin is not a candidate to update but a mismatch to replace.
+	Unsupported
 	// Unknown means a version was absent or unparseable, leaving nothing to
 	// compare.
 	Unknown
@@ -56,6 +60,8 @@ func (r Relation) String() string {
 		return "plugin-behind"
 	case DaemonBehind:
 		return "daemon-behind"
+	case Unsupported:
+		return "unsupported"
 	default:
 		return "unknown"
 	}
@@ -64,6 +70,11 @@ func (r Relation) String() string {
 // Relate compares the release lines of the plugin and the daemon. Only the major
 // and minor components are compared: a patch difference cannot change the
 // pub/sub payload, so it reports Same.
+//
+// A different major line reports Unsupported rather than older or newer. The
+// pairing contract is not a thing a minor upgrade can fix — 2.0 removed the Lua
+// half and protocol 2 — so naming a half "behind" would suggest an update that
+// does not exist. Everything else that differs by minor is a half to update.
 //
 // A version that is absent or unparseable reports Unknown. A plugin old enough to
 // omit its version predates the report, and warning about a value it never sent
@@ -78,14 +89,11 @@ func Relate(pluginVersion, daemonVersion string) Relation {
 	if !pluginOK || !daemonOK {
 		return Unknown
 	}
-	if pluginMajor == daemonMajor && pluginMinor == daemonMinor {
-		return Same
-	}
 	if pluginMajor != daemonMajor {
-		if pluginMajor < daemonMajor {
-			return PluginBehind
-		}
-		return DaemonBehind
+		return Unsupported
+	}
+	if pluginMinor == daemonMinor {
+		return Same
 	}
 	if pluginMinor < daemonMinor {
 		return PluginBehind
@@ -122,9 +130,19 @@ func Explain(relation Relation, plugin, daemon string) string {
 		return fmt.Sprintf("plugin v%s is older than daemon v%s, so the plugin is the half that is behind", plugin, daemon)
 	case DaemonBehind:
 		return fmt.Sprintf("plugin v%s is newer than daemon v%s, so the daemon is the half that is behind", plugin, daemon)
+	case Unsupported:
+		return fmt.Sprintf("plugin v%s is not supported by daemon v%s; install the plugin from the %d.x line", plugin, daemon, daemonMajor(daemon))
 	default:
 		return fmt.Sprintf("plugin v%s is not comparable to daemon v%s", plugin, daemon)
 	}
+}
+
+// daemonMajor renders the major component of a parsed daemon version for the
+// unsupported sentence. A value that does not parse cannot reach that sentence,
+// so the zero is unused rather than meaningful.
+func daemonMajor(daemon string) int {
+	major, _, _ := releaseLine(daemon)
+	return major
 }
 
 // patchDiffers reports whether two values name different patches on one release

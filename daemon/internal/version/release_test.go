@@ -74,17 +74,6 @@ func repoFile(t *testing.T, name string) string {
 func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 	number := version.Number
 
-	t.Run("plugin manifest", func(t *testing.T) {
-		source := repoFile(t, "discord-rpc.lua")
-		match := regexp.MustCompile(`(?m)^local VERSION = "([^"]+)"`).FindStringSubmatch(source)
-		if match == nil {
-			t.Fatal("discord-rpc.lua declares no local VERSION")
-		}
-		if match[1] != number {
-			t.Fatalf("discord-rpc.lua VERSION = %q, want %q", match[1], number)
-		}
-	})
-
 	t.Run("wasm plugin source", func(t *testing.T) {
 		source := repoFile(t, filepath.Join("plugin", "snapshot.go"))
 		match := regexp.MustCompile(`(?m)^const pluginVersion = "([^"]+)"`).FindStringSubmatch(source)

@@ -11,7 +11,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/artwork"
@@ -21,7 +20,6 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/discord"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/playback"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/presence"
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/statewatch"
 )
 
 // session is one run loop: the dependencies it was built with, what it has
@@ -97,18 +95,13 @@ func (s *session) loop(ctx context.Context) error {
 	defer s.refreshTimer.Stop()
 	defer s.cliampTimer.Stop()
 
-	subscription := "subscribed to Cliamp playback events"
-	if s.cfg.Transport == config.TransportFile {
-		subscription = fmt.Sprintf("watching for Cliamp state in %s", s.cfg.StatePath)
-	}
-
 	for {
 		select {
 		case <-ctx.Done():
 			s.clear(ctx)
 			return nil
 		case <-s.cliampTimer.C:
-			stream, protocol, err := s.subscribe(ctx)
+			stream, err := s.subscribe(ctx)
 			if err != nil {
 				if ctx.Err() != nil {
 					s.clear(ctx)
@@ -121,11 +114,7 @@ func (s *session) loop(ctx context.Context) error {
 			}
 			s.states = stream
 			s.reconnectDelay = time.Second
-			if protocol > 0 {
-				s.logger.Printf("%s over IPC v%d", subscription, protocol)
-			} else {
-				s.logger.Printf("%s", subscription)
-			}
+			s.logger.Printf("subscribed to Cliamp playback events over IPC v%d", cliampipc.Protocol)
 		case state, ok := <-s.states:
 			if !ok {
 				s.states = nil
@@ -218,22 +207,12 @@ func (s *session) dialDiscord(ctx context.Context) error {
 	return nil
 }
 
-// subscribe starts reading Cliamp's playback events over the configured
-// transport. The two differ in the call that starts reading and in what the log
-// calls them; everything downstream sees the same channel of snapshots. A
-// Cliamp that cannot be reached at all is a failed subscribe on either one, so
-// the loop's retry covers both — the file transport fails while the directory
-// its document lives in does not exist yet.
-func (s *session) subscribe(ctx context.Context) (<-chan playback.State, int, error) {
-	if s.cfg.Transport == config.TransportFile {
-		states, err := statewatch.Subscribe(ctx, s.cfg.StatePath, s.cfg.StateMaxAge)
-		return states, 0, err
-	}
-	sub, err := cliampipc.Subscribe(ctx, s.cfg.CliampSocket, s.cliampLogger)
-	if err != nil {
-		return nil, 0, err
-	}
-	return sub.States, sub.Protocol, nil
+// subscribe starts reading Cliamp's playback events. A Cliamp that cannot be
+// reached at all is a failed subscribe, and a player that does not speak protocol
+// 3 is one too, so the loop's retry covers a restart and the message names a
+// player line that has to change rather than retrying it.
+func (s *session) subscribe(ctx context.Context) (<-chan playback.State, error) {
+	return cliampipc.Subscribe(ctx, s.cfg.CliampSocket, s.cliampLogger)
 }
 
 // clear takes the card off Discord and leaves the loop quiet.
@@ -342,8 +321,8 @@ func (s *session) reconcile(ctx context.Context) {
 
 // accept takes one Cliamp snapshot as the loop's current state and reconciles
 // on it. The plugin's reported version is checked here too: an incompatible
-// release line is warned about once and then left alone, because the transports
-// fail later and more loudly if the warning was right, and refusing to run would
+// release line is warned about once and then left alone, because the subscription
+// fails later and more loudly if the warning was right, and refusing to run would
 // turn a version skew into silence.
 func (s *session) accept(ctx context.Context, state playback.State) {
 	if warning := s.watched.observe(state.PluginVersion); warning != "" {

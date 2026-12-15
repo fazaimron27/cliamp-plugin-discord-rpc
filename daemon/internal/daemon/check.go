@@ -4,9 +4,9 @@ package daemon
 // environment the daemon runs in and prints one line per probe, so that "nothing
 // shows up on Discord" has an answer rather than a guess.
 //
-// The probes differ in what a bad answer costs. A transport the daemon needs
-// cannot be worked around, and fails; everything optional — artwork, and even an
-// unreadable config file, since the built-in defaults are a working
+// The probes differ in what a bad answer costs. A Cliamp subscription the daemon
+// needs cannot be worked around, and fails; everything optional — artwork, and
+// even an unreadable config file, since the built-in defaults are a working
 // configuration — warns and leaves the exit code alone. A working setup is
 // therefore never reported as broken, and a broken one cannot exit 0.
 
@@ -26,7 +26,6 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/discord"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/playback"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/release"
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/statewatch"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/version"
 )
 
@@ -48,7 +47,7 @@ type validator interface {
 }
 
 // Check probes the runtime environment, writes a report, and returns the process
-// exit code: 0 when the daemon could run, 1 when a transport it needs is
+// exit code: 0 when the daemon could run, 1 when something it needs is
 // unavailable. Optional features warn rather than fail, so a working setup is
 // never reported as broken.
 //
@@ -74,18 +73,11 @@ func Check(ctx context.Context, cfg config.Config) int {
 	)
 }
 
-// check is the report itself. Its probes run in a deliberate order: the transport
-// comes first because it decides which of the two Cliamp probes below can say
-// anything, and because a mismatch in it looks exactly like a broken Cliamp from
-// the outside — the daemon reading one source while the plugin writes the other.
-//
-// The Cliamp probe differs by transport. Over IPC, subscribing is the honest
-// probe, because it is the call that exercises the version 2 envelope, and a
-// Cliamp predating the cutover is reported here rather than appearing as a silent
-// absence of events. The file transport's equivalent is reading the document: it
-// is what the run loop does, and it is the only way to tell a Cliamp that has
-// stopped from one that never started. The plugin's release is reported from
-// whichever of the two the transport can read.
+// check is the report itself. Its probes run in a deliberate order: Cliamp comes
+// first because the subscription is the call that exercises the protocol
+// envelope, and a player that refuses it is reported here rather than appearing
+// as a silent absence of events. The plugin's release is read from that same
+// retained snapshot.
 //
 // Discord is probed with a real handshake, because "the socket exists" and
 // "Discord accepts us" are different answers and only the second one matters.
@@ -97,9 +89,9 @@ func Check(ctx context.Context, cfg config.Config) int {
 // so the probe reported ok for a path that contributes nothing. Reading it is
 // what Load does, so reading it is what this reports on. An unusable config is
 // still not a hard failure, since the built-in defaults are a working
-// configuration, so it warns and the exit code stays 0. A setting the next major
-// removes is reported here for the same reason: it works today, and the user
-// should learn the key's name while it still does.
+// configuration, so it warns and the exit code stays 0. A key 2.0 no longer reads
+// is reported here for the same reason: it does nothing now, and the user should
+// learn its name while it is still in their file.
 //
 // The report goes to stdout without timestamps, matching --version: it is a
 // result to read or pipe, not a log.
@@ -115,54 +107,16 @@ func check(ctx context.Context, cfg config.Config, client discordClient, resolve
 
 	fmt.Fprintf(out, "cliamp-rpcd %s\n\n", version.Number)
 
-	transport := cfg.Transport
-	if transport == "" {
-		transport = config.TransportIPC
-	}
-	source := cfg.TransportSource
-	if source == "" {
-		source = config.SourceDefault
-	}
-	if warning := cfg.TransportWarning(); warning != "" {
-		line("warn", "transport", warning)
+	states, err := cliampipc.Subscribe(ctx, cfg.CliampSocket, diag.Discard())
+	if err != nil {
+		fail("cliamp", err.Error())
+		line("skip", "plugin", "not readable without a Cliamp subscription")
 	} else {
-		line("ok", "transport", fmt.Sprintf("%s, from the %s", transport, source))
-	}
-
-	reportPlugin := func(detail statewatch.Detail) {
-		if detail.State.PluginVersion == "" {
-			line("warn", "plugin", "the state document carries no plugin version, so the plugin predates the version report")
-			return
-		}
-		status, report := relation(detail.State.PluginVersion)
-		line(status, "plugin", report)
-	}
-
-	if transport == config.TransportFile {
-		detail := statewatch.Inspect(cfg.StatePath, cfg.StateMaxAge)
-		switch {
-		case !detail.Present:
-			fail("cliamp", fmt.Sprintf("no state document at %s, so Cliamp is not running or the plugin is not writing one", cfg.StatePath))
-			line("skip", "plugin", "not readable without a state document")
-		case detail.Problem != nil:
-			fail("cliamp", fmt.Sprintf("%s cannot be read: %v", cfg.StatePath, detail.Problem))
-			line("skip", "plugin", "not readable without a state document")
-		case detail.Lapsed:
-			fail("cliamp", fmt.Sprintf("the state document at %s was last written %s ago, past the %s window", cfg.StatePath, detail.Age.Round(time.Second), cfg.StateMaxAge))
-			reportPlugin(detail)
-		default:
-			line("ok", "cliamp", fmt.Sprintf("read %s, last written %s ago", cfg.StatePath, detail.Age.Round(time.Second)))
-			reportPlugin(detail)
-		}
-	} else {
-		sub, err := cliampipc.Subscribe(ctx, cfg.CliampSocket, diag.Discard())
-		if err != nil {
-			fail("cliamp", err.Error())
-			line("skip", "plugin", "not readable without a Cliamp subscription")
-		} else {
-			line("ok", "cliamp", fmt.Sprintf("subscribed to %s at %s over IPC v%d", cliampipc.PlaybackTopic, cfg.CliampSocket, sub.Protocol))
-			status, detail := pluginVersion(ctx, sub.States)
-			line(status, "plugin", detail)
+		line("ok", "cliamp", fmt.Sprintf("subscribed to %s at %s over IPC v%d", cliampipc.PlaybackTopic, cfg.CliampSocket, cliampipc.Protocol))
+		status, detail := pluginVersion(ctx, states)
+		line(status, "plugin", detail)
+		if status == "fail" {
+			code = 1
 		}
 	}
 
@@ -182,7 +136,7 @@ func check(ctx context.Context, cfg config.Config, client discordClient, resolve
 	}
 
 	if settings := cfg.DeprecatedSettings(); len(settings) > 0 {
-		line("warn", "config", fmt.Sprintf("%s deprecated in %s, removed in 2.0", strings.Join(settings, ", "), cfg.CliampConfig))
+		line("warn", "config", fmt.Sprintf("%s in %s ignored since 2.0", strings.Join(settings, ", "), cfg.CliampConfig))
 	} else if _, err := os.ReadFile(cfg.CliampConfig); err != nil {
 		var pathError *os.PathError
 		if errors.As(err, &pathError) {
@@ -270,8 +224,8 @@ func checkReport(ctx context.Context, cfg config.Config, client discordClient, r
 // logs the same relation, so this answers the question the warning raises
 // without requiring the user to read startup logs.
 //
-// Both transports report the relation the same way, so the helper below words it
-// once for this path and for the state document's.
+// The relation is worded once, by version.Explain, so this path and the running
+// daemon's warning cannot describe one pairing two ways.
 func pluginVersion(ctx context.Context, states <-chan playback.State) (string, string) {
 	timer := time.NewTimer(snapshotWait)
 	defer timer.Stop()
@@ -294,20 +248,23 @@ func pluginVersion(ctx context.Context, states <-chan playback.State) (string, s
 }
 
 // relation describes how a plugin's reported release compares to this daemon's.
-// Both transports report the same version in the same way, so they share this:
-// naming which half is behind is the answer either way. The sentence itself comes
-// from version.Explain, which is what the running daemon's warning is worded
-// from too, so the log and the report cannot describe one pairing two ways.
+// The sentence itself comes from version.Explain, which is what the running
+// daemon's warning is worded from too, so the log and the report cannot describe
+// one pairing two ways.
 //
-// Skew warns rather than fails, exactly as the running daemon does: a mismatch is
-// not this command's own failure, and the user may be gating a start on its exit
-// code.
+// A minor skew warns rather than fails, exactly as the running daemon does: the
+// pairing may still work, and the user may be gating a start on this exit code.
+// A different major line fails, because no update to either half makes that pair
+// work — the plugin has to be replaced from the daemon's line.
 func relation(reported string) (string, string) {
 	reported = normalize(reported)
 	rel := version.Relate(reported, version.Number)
 	status := "warn"
-	if rel == version.Same {
+	switch rel {
+	case version.Same:
 		status = "ok"
+	case version.Unsupported:
+		status = "fail"
 	}
 	return status, version.Explain(rel, reported, version.Number)
 }

@@ -56,22 +56,14 @@ func Run(ctx context.Context, cfg config.Config, w io.Writer) error {
 }
 
 // logStartup writes the lines that describe the configuration the daemon is
-// about to run with: the source it will read, an override the plugin cannot
-// see, the deprecations 2.0 will remove, and a missing Last.fm key.
+// about to run with: where it will subscribe, the keys 2.0 no longer reads, and a
+// missing Last.fm key.
 //
 // It exists apart from Run so the lines can be tested without constructing
 // Discord or starting the release check. It runs once, before the loop, which
 // is what keeps a deprecation note from repeating per event.
 func logStartup(logger diag.Logger, cfg config.Config) {
-	switch cfg.Transport {
-	case config.TransportFile:
-		logger.Printf("starting cliamp-rpcd %s (state file: %s)", version.Number, cfg.StatePath)
-	default:
-		logger.Printf("starting cliamp-rpcd %s (Cliamp IPC: %s)", version.Number, cfg.CliampSocket)
-	}
-	if warning := cfg.TransportWarning(); warning != "" {
-		logger.Printf("%s", warning)
-	}
+	logger.Printf("starting cliamp-rpcd %s (Cliamp IPC: %s)", version.Number, cfg.CliampSocket)
 	for _, note := range cfg.DeprecationNotes() {
 		logger.Printf("%s", note)
 	}

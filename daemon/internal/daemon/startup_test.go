@@ -17,8 +17,7 @@ import (
 func TestStartupLogsDeprecationNotesOnce(t *testing.T) {
 	logs, logger := captureLog()
 	cfg := config.Config{
-		Transport:         config.TransportFile,
-		StatePath:         "/tmp/rpc-state.json",
+		CliampSocket:      "/home/user/.config/cliamp/cliamp.sock",
 		TransportFromFile: "file",
 		StatePathFromFile: "/tmp/rpc-state.json",
 		LastFMAPIKey:      "configured-key",
@@ -32,7 +31,7 @@ func TestStartupLogsDeprecationNotesOnce(t *testing.T) {
 			t.Fatalf("note logged %d times, want 1: %q\n%s", count, note, output)
 		}
 	}
-	if !strings.Contains(output, "state file: /tmp/rpc-state.json") {
-		t.Errorf("startup did not name the state file:\n%s", output)
+	if !strings.Contains(output, "Cliamp IPC: /home/user/.config/cliamp/cliamp.sock") {
+		t.Errorf("startup did not name the socket it will subscribe to:\n%s", output)
 	}
 }

@@ -1,17 +1,15 @@
 // Package cliamp subscribes to plugin events over Cliamp's local IPC socket.
 package cliamp
 
-// This file is the subscription half of the ipc transport: it completes
-// Cliamp's handshake, then streams playback snapshots for as long as the socket
-// stays open. The file transport's counterpart, which reads the state document
-// instead, is the statewatch package.
+// This file is the subscription: it completes Cliamp's handshake, then streams
+// playback snapshots for as long as the socket stays open.
 //
-// Cliamp 3 serves protocol 3 and Cliamp 2.x serves protocol 2. The two differ
-// in the subscription method, where the topics travel, and the event time
-// field, and a version 2 request is rejected outright by a version 3 server.
-// While 2.5 is the released player and 3 is not, one daemon has to work
-// against both, so the first attempt speaks 3 and an invalid_version answer
-// falls back to 2 once.
+// Cliamp 3 serves protocol 3. 2.0 pairs with Cliamp 3 only — the plugin that
+// published over protocol 2 is gone — so a server that refuses the version is an
+// error naming the player line to install, not something to retry in an older
+// protocol. The one exception is the version that is not 3 at all, which is kept
+// as its own message so the diagnostic can say "install Cliamp 3" rather than
+// print a decode failure.
 
 import (
 	"bufio"
@@ -29,34 +27,19 @@ import (
 // PlaybackTopic is the retained pub/sub topic the plugin publishes playback
 // snapshots on. Cliamp builds the plugin.discord-rpc.* namespace from the
 // installed plugin's filename rather than from anything the plugin sends, so
-// this name cannot be used to impersonate another plugin. The name is the same
-// on both protocols.
+// this name cannot be used to impersonate another plugin.
 const PlaybackTopic = "plugin.discord-rpc.playback"
 
-const (
-	// protocolThree is the version Cliamp 3 serves. It is tried first because
-	// it is the line this daemon is being prepared for, and a version 2 server
-	// answers it with the one error that means "try the other protocol".
-	protocolThree = 3
-	// protocolTwo is the version Cliamp 2.x serves, including the 2.5 release.
-	// It stays supported while that line is the released one.
-	protocolTwo = 2
-)
+// Protocol is the IPC version Cliamp 3 serves. It is a constant rather than a
+// negotiation result because 2.0 pairs with Cliamp 3 only: a server answering
+// any other version is a player this release cannot use.
+const Protocol = 3
 
 // subscriptionID identifies this request so a mismatched acknowledgment is
 // reported rather than accepted as the answer to a different request.
 const subscriptionID = "discord-rpc-subscribe"
 
-// Subscription is one live event stream and the protocol version that carries
-// it. The version is reported rather than assumed because the diagnostic names
-// it and the event reader needs it to pick the timestamp field.
-type Subscription struct {
-	States   <-chan playback.State
-	Protocol int
-}
-
-// subscriptionParams carries the topics on protocol 3, where they live under
-// params. Protocol 2 puts them at the top level of the request.
+// subscriptionParams carries the topics the subscription asks for.
 type subscriptionParams struct {
 	Topics []string `json:"topics"`
 }
@@ -66,44 +49,37 @@ type subscriptionRequest struct {
 	ID      string              `json:"id"`
 	Method  string              `json:"method"`
 	Params  *subscriptionParams `json:"params,omitempty"`
-	Topics  []string            `json:"topics,omitempty"`
 }
 
 // rpcError mirrors Cliamp's error object. It is a struct rather than a string
-// because both protocols report failures as an object, not a bare message.
+// because the server reports failures as an object, not a bare message.
 type rpcError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
 // response is an answer frame, shared by the subscription acknowledgement and
-// the state request. Result and Snapshot are kept raw because only the state
-// request reads them, and which one carries the state depends on the protocol:
-// version 3 returns the state itself in result, version 2 wraps it in snapshot.
+// the state request. Result is kept raw because only the state request reads it.
 type response struct {
-	Version  int             `json:"version"`
-	ID       string          `json:"id,omitempty"`
-	OK       bool            `json:"ok"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Snapshot json.RawMessage `json:"snapshot,omitempty"`
-	Error    *rpcError       `json:"error,omitempty"`
+	Version int             `json:"version"`
+	ID      string          `json:"id,omitempty"`
+	OK      bool            `json:"ok"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
 }
 
-// event is one frame of the pub/sub stream. The protocols name the event time
-// differently and count it in different units: version 2's time is Unix
-// seconds, while version 3's time_ms is Unix milliseconds. The reader converts
-// both to the ObservedAt seconds the daemon uses everywhere else.
+// event is one frame of the pub/sub stream. Protocol 3 counts its time in Unix
+// milliseconds, which the reader converts to the ObservedAt seconds the daemon
+// uses everywhere else.
 type event struct {
 	Event  string          `json:"event"`
-	Time   int64           `json:"time"`
 	TimeMS int64           `json:"time_ms"`
 	Data   json.RawMessage `json:"data"`
 }
 
-// invalidVersion reports the one answer that means "try the other protocol":
-// the server understood the frame and refused its version. Every other failure
-// is a real failure and must not be retried, or a malformed request or a
-// broken server would be reported as the wrong protocol.
+// invalidVersion reports the one answer that means "this server speaks an older
+// protocol": the server understood the frame and refused its version. Every
+// other failure is a real failure and is reported as itself.
 func (r response) invalidVersion() bool {
 	return !r.OK && r.Error != nil && r.Error.Code == "invalid_version"
 }
@@ -112,16 +88,12 @@ func (r response) invalidVersion() bool {
 // satisfy whatever it was an answer to: the protocol version, the reply ID when
 // the frame carries one, and the rejection branch.
 //
-// The version is passed in rather than read from a constant because the daemon
-// speaks two protocols. It is the version that was negotiated, so an answer
-// from the other one is still refused even when it carries ok:true.
-//
 // It is the one site for a rule the subscription acknowledgment and the state
-// request used to spell separately. The subject names the request in the
-// message, so a line still says which half of the transport failed.
-func (r response) checkEnvelope(id, subject string, version int) error {
-	if r.Version != version {
-		return fmt.Errorf("Cliamp IPC response version %d, want %d", r.Version, version)
+// request both need. The subject names the request in the message, so a line
+// still says which half of the connection failed.
+func (r response) checkEnvelope(id, subject string) error {
+	if r.Version != Protocol {
+		return fmt.Errorf("Cliamp IPC response version %d, want %d", r.Version, Protocol)
 	}
 	if r.ID != "" && r.ID != id {
 		return fmt.Errorf("Cliamp %s response ID %q, want %q", subject, r.ID, id)
@@ -135,7 +107,7 @@ func (r response) checkEnvelope(id, subject string, version int) error {
 	return nil
 }
 
-// dial opens the owner-only socket both requests use.
+// dial opens the owner-only socket.
 func dial(ctx context.Context, socketPath string) (net.Conn, error) {
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	conn, err := dialer.DialContext(ctx, "unix", socketPath)
@@ -186,10 +158,10 @@ func readReply(scanner *bufio.Scanner) (response, error) {
 	return reply, nil
 }
 
-// subscribeAttempt dials and sends one subscription request in the given
-// protocol. The connection and scanner are returned on success so the caller
-// can keep the same stream; a failed attempt leaves nothing open.
-func subscribeAttempt(ctx context.Context, socketPath string, version int) (net.Conn, *bufio.Scanner, response, error) {
+// subscribeAttempt dials and sends the subscription request. The connection and
+// scanner are returned on success so the caller can keep the same stream; a
+// failed attempt leaves nothing open.
+func subscribeAttempt(ctx context.Context, socketPath string) (net.Conn, *bufio.Scanner, response, error) {
 	conn, err := dial(ctx, socketPath)
 	if err != nil {
 		return nil, nil, response{}, err
@@ -200,15 +172,10 @@ func subscribeAttempt(ctx context.Context, socketPath string, version int) (net.
 	}
 
 	request := subscriptionRequest{
-		Version: version,
+		Version: Protocol,
 		ID:      subscriptionID,
 		Method:  "events.subscribe",
-	}
-	if version == protocolTwo {
-		request.Method = "subscribe"
-		request.Topics = []string{PlaybackTopic}
-	} else {
-		request.Params = &subscriptionParams{Topics: []string{PlaybackTopic}}
+		Params:  &subscriptionParams{Topics: []string{PlaybackTopic}},
 	}
 	if err := writeRequest(conn, request); err != nil {
 		return fail(fmt.Errorf("subscribe to Cliamp events: %w", err))
@@ -222,9 +189,16 @@ func subscribeAttempt(ctx context.Context, socketPath string, version int) (net.
 	return conn, scanner, reply, nil
 }
 
-// Subscribe connects to Cliamp and returns retained and live playback states,
-// along with the protocol version the connection settled on. The channel closes
-// when Cliamp exits or the connection fails.
+// refuseVersion names the player line a server answering another protocol is
+// running, because that is the one fact the user needs and the raw error does
+// not carry. The Cliamp error code is kept in the sentence so a report can still
+// distinguish a version refusal from another rejection.
+func refuseVersion() error {
+	return fmt.Errorf("Cliamp refused IPC protocol %d with invalid_version: this release needs Cliamp 3 or newer", Protocol)
+}
+
+// Subscribe connects to Cliamp and returns retained and live playback states.
+// The channel closes when Cliamp exits or the connection fails.
 //
 // The channel holds one snapshot and drops the oldest to make room, because
 // presence needs the newest complete snapshot rather than every intermediate
@@ -235,24 +209,19 @@ func subscribeAttempt(ctx context.Context, socketPath string, version int) (net.
 // the last good snapshot, and that log line is the only account of why presence
 // stopped tracking.
 //
-// The line is written through logger, which the caller built with this
-// package's name, so it arrives already attributed and no call site here spells
-// the prefix itself.
-func Subscribe(ctx context.Context, socketPath string, logger diag.Logger) (*Subscription, error) {
-	conn, scanner, ack, err := subscribeAttempt(ctx, socketPath, protocolThree)
+// The line is written through logger, which the caller built with this package's
+// name, so it arrives already attributed and no call site here spells the prefix
+// itself.
+func Subscribe(ctx context.Context, socketPath string, logger diag.Logger) (<-chan playback.State, error) {
+	conn, scanner, ack, err := subscribeAttempt(ctx, socketPath)
 	if err != nil {
 		return nil, err
 	}
-	version := protocolThree
 	if ack.invalidVersion() {
 		_ = conn.Close()
-		conn, scanner, ack, err = subscribeAttempt(ctx, socketPath, protocolTwo)
-		if err != nil {
-			return nil, err
-		}
-		version = protocolTwo
+		return nil, refuseVersion()
 	}
-	if err := ack.checkEnvelope(subscriptionID, "subscription", version); err != nil {
+	if err := ack.checkEnvelope(subscriptionID, "subscription"); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -283,10 +252,7 @@ func Subscribe(ctx context.Context, socketPath string, logger diag.Logger) (*Sub
 				logger.Printf("discarding invalid %s snapshot: %v", PlaybackTopic, err)
 				continue
 			}
-			state.ObservedAt = message.Time
-			if version == protocolThree {
-				state.ObservedAt = message.TimeMS / 1000
-			}
+			state.ObservedAt = message.TimeMS / 1000
 			select {
 			case states <- state:
 			default:
@@ -302,5 +268,5 @@ func Subscribe(ctx context.Context, socketPath string, logger diag.Logger) (*Sub
 			}
 		}
 	}()
-	return &Subscription{States: states, Protocol: version}, nil
+	return states, nil
 }

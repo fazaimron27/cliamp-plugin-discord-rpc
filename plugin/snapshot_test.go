@@ -378,7 +378,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 	if !reflect.DeepEqual(commands, wantCommands) {
 		t.Fatalf("manifest commands = %v, want %v", manifest.Commands, wantCommands)
 	}
-	diagnostics := &fakeDiagnosticsHost{transport: "ipc", snap: snapshot{Status: "playing"}, haveSnap: true}
+	diagnostics := &fakeDiagnosticsHost{snap: snapshot{Status: "playing"}, haveSnap: true}
 	for _, name := range manifest.Commands {
 		if _, handled, err := command("command."+name, diagnostics); !handled || err != nil {
 			t.Errorf("manifest declares %q, but the handler does not answer it", name)

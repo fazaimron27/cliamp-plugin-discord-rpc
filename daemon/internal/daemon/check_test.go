@@ -12,9 +12,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	cliampipc "github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/cliamp"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/config"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/version"
 )
@@ -25,7 +27,7 @@ type fakeValidator struct{ err error }
 
 func (f fakeValidator) Validate(context.Context) error { return f.err }
 
-// serveCheckCliamp stands up the v2 handshake harness on a fresh socket and
+// serveCheckCliamp stands up the protocol 3 harness on a fresh socket and
 // returns the socket path. The harness replays one snapshot carrying
 // pluginVersion, which is what the version probe reads.
 func serveCheckCliamp(t *testing.T, pluginVersion string) string {
@@ -37,46 +39,23 @@ func serveCheckCliamp(t *testing.T, pluginVersion string) string {
 	return socket
 }
 
-// serveCheckCliampV3 is the same harness on a Cliamp 3 build: protocol 3 is
-// accepted directly, with no fallback connection.
-func serveCheckCliampV3(t *testing.T, pluginVersion string) string {
-	t.Helper()
-	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	serveCliampStatusV3(t, socket, pluginVersion, "playing", release)
-	return socket
-}
-
-// The Cliamp probe names the protocol it settled on. "subscribed" alone cannot
-// tell a 2.5 player from a Cliamp 3 build, and that is the first thing a report
-// copied into an issue needs to answer.
-func TestCheckNamesTheNegotiatedProtocol(t *testing.T) {
-	cases := []struct {
-		name  string
-		want  string
-		serve func(*testing.T, string) string
-	}{
-		{name: "version 2", want: "IPC v2", serve: serveCheckCliamp},
-		{name: "version 3", want: "IPC v3", serve: serveCheckCliampV3},
+// The Cliamp probe names the protocol it speaks. The number is the first thing a
+// report copied into an issue needs to answer, because it decides which player
+// line the daemon is paired with.
+func TestCheckNamesTheProtocol(t *testing.T) {
+	socket := serveCheckCliamp(t, version.Number)
+	cfg := config.Config{
+		ApplicationID: config.DefaultApplicationID,
+		CliampSocket:  socket,
 	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			socket := testCase.serve(t, version.Number)
-			cfg := config.Config{
-				ApplicationID: config.DefaultApplicationID,
-				CliampSocket:  socket,
-			}
 
-			var out bytes.Buffer
-			code := check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
-			if code != 0 {
-				t.Fatalf("exit code = %d, want 0\n%s", code, out.String())
-			}
-			if !strings.Contains(out.String(), testCase.want) {
-				t.Errorf("report does not name %q:\n%s", testCase.want, out.String())
-			}
-		})
+	var out bytes.Buffer
+	code := check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", code, out.String())
+	}
+	if want := "IPC v" + strconv.Itoa(cliampipc.Protocol); !strings.Contains(out.String(), want) {
+		t.Errorf("report does not name %q:\n%s", want, out.String())
 	}
 }
 
@@ -241,6 +220,26 @@ func TestCheckNamesTheStaleHalfOnVersionSkew(t *testing.T) {
 	}
 }
 
+// A plugin from a different major line is not a half to update but a pairing to
+// replace, so the diagnostic fails rather than warns. The exit code is the part
+// a script gates on, and a warning would let a start through with two halves
+// that cannot work together.
+func TestCheckFailsOnAnUnsupportedPlayerLine(t *testing.T) {
+	pluginLine := nextMajorLine(t)
+	socket := serveCheckCliamp(t, pluginLine)
+	cfg := config.Config{ApplicationID: config.DefaultApplicationID, CliampSocket: socket}
+
+	var out bytes.Buffer
+	code := check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
+
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\n%s", code, out.String())
+	}
+	if want := version.Explain(version.Unsupported, pluginLine, version.Number); !strings.Contains(out.String(), want) {
+		t.Fatalf("report does not say %q:\n%s", want, out.String())
+	}
+}
+
 // The diagnostic and the running daemon answer the same question about the same
 // snapshot, so they must answer it in the same words. Asserting that both carry
 // one sentence is what stops either from growing its own phrasing again — both
@@ -253,6 +252,7 @@ func TestVersionMessagingSpeaksWithOneVoice(t *testing.T) {
 	}{
 		{"plugin behind", version.PluginBehind, olderLine(t)},
 		{"daemon behind", version.DaemonBehind, newerLine(t)},
+		{"unsupported major", version.Unsupported, nextMajorLine(t)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

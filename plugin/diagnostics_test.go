@@ -17,17 +17,15 @@ import (
 // fakeDiagnosticsHost is an in-memory host. Its Save keeps the record it is
 // given, which is also the store round trip the real host performs.
 type fakeDiagnosticsHost struct {
-	nowMS        int64
-	status       string
-	transport    string
-	transportErr error
-	snap         snapshot
-	haveSnap     bool
-	snapErr      error
-	record       diagnosticRecord
-	loadErr      error
-	saveErr      error
-	saves        int
+	nowMS    int64
+	status   string
+	snap     snapshot
+	haveSnap bool
+	snapErr  error
+	record   diagnosticRecord
+	loadErr  error
+	saveErr  error
+	saves    int
 }
 
 // Now returns the seeded clock.
@@ -38,11 +36,6 @@ func (h *fakeDiagnosticsHost) Now() (int64, error) {
 // Status returns the seeded player status.
 func (h *fakeDiagnosticsHost) Status() (string, error) {
 	return h.status, nil
-}
-
-// Transport returns the seeded transport.
-func (h *fakeDiagnosticsHost) Transport() (string, error) {
-	return h.transport, h.transportErr
 }
 
 // Snapshot returns the seeded snapshot.
@@ -65,17 +58,16 @@ func (h *fakeDiagnosticsHost) Save(record diagnosticRecord) error {
 	return nil
 }
 
-// The status table names all six facts the command promises: the release, the
-// transport, the current status, whether a snapshot is publishable, the last
-// successful publish, and the last error.
+// The status table names all five facts the command promises: the release, the
+// current status, whether a snapshot is publishable, the last successful
+// publish, and the last error.
 func TestStatusReportsEveryDiagnosticField(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	host := &fakeDiagnosticsHost{
-		transport: "ipc",
-		snap:      snapshot{Status: "playing"},
-		haveSnap:  true,
-		record:    diagnosticRecord{LastPublishMS: publishMS},
+		snap:     snapshot{Status: "playing"},
+		haveSnap: true,
+		record:   diagnosticRecord{LastPublishMS: publishMS},
 	}
 
 	out, err := runStatus(host)
@@ -84,7 +76,6 @@ func TestStatusReportsEveryDiagnosticField(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"plugin        " + pluginVersion,
-		"transport     ipc",
 		"status        playing",
 		"publishable   yes",
 		"last publish  " + time.UnixMilli(publishMS).UTC().Format(time.RFC3339),
@@ -100,8 +91,7 @@ func TestStatusReportsEveryDiagnosticField(t *testing.T) {
 func TestStatusExplainsAWithheldSnapshot(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	host := &fakeDiagnosticsHost{
-		transport: "ipc",
-		record:    diagnosticRecord{Status: "playing"},
+		record: diagnosticRecord{Status: "playing"},
 	}
 
 	out, err := runStatus(host)
@@ -116,37 +106,14 @@ func TestStatusExplainsAWithheldSnapshot(t *testing.T) {
 	}
 }
 
-// A transport the WebAssembly plugin cannot publish on is named twice: once as
-// unsupported and once as the reason no snapshot is publishable.
-func TestStatusNamesAnUnsupportedTransport(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
-	host := &fakeDiagnosticsHost{
-		transport: "file",
-		snap:      snapshot{Status: "playing"},
-		haveSnap:  true,
-	}
-
-	out, err := runStatus(host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "transport     file (not supported by this plugin)") {
-		t.Errorf("status did not name the transport:\n%s", out)
-	}
-	if !strings.Contains(out, `publishable   no (transport "file" is not supported)`) {
-		t.Errorf("status did not explain the refused publish:\n%s", out)
-	}
-}
-
 // A healthy plugin passes every check, and the verdict says so.
 func TestCheckPassesOnAHealthyPlugin(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	host := &fakeDiagnosticsHost{
-		transport: "ipc",
-		snap:      snapshot{Status: "playing"},
-		haveSnap:  true,
-		record:    diagnosticRecord{LastPublishMS: publishMS},
+		snap:     snapshot{Status: "playing"},
+		haveSnap: true,
+		record:   diagnosticRecord{LastPublishMS: publishMS},
 	}
 
 	out, err := runCheck(host)
@@ -171,18 +138,14 @@ func TestCheckPassesOnAHealthyPlugin(t *testing.T) {
 func TestCheckNamesEachFailure(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	host := &fakeDiagnosticsHost{
-		transport: "file",
-		snap:      snapshot{Status: "playing"},
-		haveSnap:  true,
-		record:    diagnosticRecord{LastError: "publish failed"},
+		snap:     snapshot{Status: "playing"},
+		haveSnap: true,
+		record:   diagnosticRecord{LastError: "publish failed"},
 	}
 
 	out, err := runCheck(host)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(out, "transport     fail (file (not supported by this plugin))") {
-		t.Errorf("check did not flag the transport:\n%s", out)
 	}
 	if !strings.Contains(out, "last error    fail (publish failed)") {
 		t.Errorf("check did not flag the error:\n%s", out)
@@ -197,7 +160,7 @@ func TestCheckNamesEachFailure(t *testing.T) {
 func TestRecordPublishThrottlesAnUnchangedHeartbeat(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
-	host := &fakeDiagnosticsHost{nowMS: 1_000, transport: "ipc", status: "playing"}
+	host := &fakeDiagnosticsHost{nowMS: 1_000, status: "playing"}
 	snap := snapshot{Status: "playing"}
 
 	if err := recordPublishAttempt(host, snap, true, nil); err != nil {
@@ -236,10 +199,9 @@ func TestRecordPublishClearsTheErrorAfterASuccess(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
 	host := &fakeDiagnosticsHost{
-		nowMS:     5_000,
-		transport: "ipc",
-		status:    "playing",
-		record:    diagnosticRecord{LastPublishMS: 4_000},
+		nowMS:  5_000,
+		status: "playing",
+		record: diagnosticRecord{LastPublishMS: 4_000},
 	}
 	snap := snapshot{Status: "playing"}
 
@@ -266,7 +228,7 @@ func TestRecordPublishClearsTheErrorAfterASuccess(t *testing.T) {
 func TestRecordPublishNotesAWithheldSnapshot(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
-	host := &fakeDiagnosticsHost{nowMS: 2_000, transport: "ipc", status: "playing"}
+	host := &fakeDiagnosticsHost{nowMS: 2_000, status: "playing"}
 
 	if err := recordPublishAttempt(host, snapshot{}, false, errNoPlayerState); err != nil {
 		t.Fatal(err)
@@ -303,7 +265,7 @@ func TestDiagnosticRecordIsPathAndIdentityFree(t *testing.T) {
 	sort.Strings(keys)
 	want := []string{
 		"last_error", "last_publish_ms", "plugin_version",
-		"publishable", "status", "transport", "updated_ms",
+		"publishable", "status", "updated_ms",
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Fatalf("record keys = %v, want %v", keys, want)
@@ -320,7 +282,6 @@ func TestDiagnosticRecordIsPathAndIdentityFree(t *testing.T) {
 func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 	want := diagnosticRecord{
 		PluginVersion: pluginVersion,
-		Transport:     "ipc",
 		Status:        "playing",
 		Publishable:   true,
 		LastPublishMS: 1_765_584_000_000,
@@ -346,10 +307,9 @@ func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	view := diagnosticsView{
-		transport: "ipc",
-		snap:      snapshot{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
-		haveSnap:  true,
-		record:    diagnosticRecord{LastPublishMS: publishMS},
+		snap:     snapshot{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
+		haveSnap: true,
+		record:   diagnosticRecord{LastPublishMS: publishMS},
 	}
 
 	got := make(map[string]string)
@@ -360,7 +320,6 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 		"presence":     "hidden",
 		"status":       "playing",
 		"track":        "Artist - Song (Record)",
-		"transport":    "ipc",
 		"publishable":  "yes",
 		"last publish": time.UnixMilli(publishMS).UTC().Format(time.RFC3339),
 		"last error":   "none",
@@ -386,7 +345,7 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 // Only the two declared commands are handled; an event method falls through to
 // the publish path.
 func TestCommandHandlesOnlyTheDeclaredMethods(t *testing.T) {
-	host := &fakeDiagnosticsHost{transport: "ipc", snap: snapshot{Status: "playing"}, haveSnap: true}
+	host := &fakeDiagnosticsHost{snap: snapshot{Status: "playing"}, haveSnap: true}
 	for _, method := range []string{"command.status", "command.check"} {
 		out, handled, err := command(method, host)
 		if !handled || err != nil {

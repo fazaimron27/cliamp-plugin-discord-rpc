@@ -1,9 +1,10 @@
 package cliamp_test
 
 // This file tests Subscribe against a fake Cliamp socket: the protocol 3
-// handshake, the fallback to protocol 2, the structured error it must surface,
-// and the snapshots it streams once subscribed. The fake stands in for Cliamp's
-// IPC server, so each case drives one exchange without a running Cliamp.
+// handshake, the refusal of a player that speaks an older protocol, the
+// structured errors it must surface, and the snapshots it streams once
+// subscribed. The fake stands in for Cliamp's IPC server, so each case drives
+// one exchange without a running Cliamp.
 
 import (
 	"bufio"
@@ -22,28 +23,23 @@ import (
 )
 
 // fakeRequest mirrors the envelope Cliamp requires before it will serve a
-// subscription. Both protocol shapes are decoded into it: protocol 3 carries
-// the topics under params, and protocol 2 carries them at the top level.
+// subscription. Protocol 3 carries the topics under params.
 type fakeRequest struct {
 	Version int             `json:"version"`
 	ID      string          `json:"id"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params"`
-	Topics  []string        `json:"topics"`
 }
 
-// topics returns the topics from whichever place the request version uses.
+// topics returns the topics from the request's params.
 func (r fakeRequest) topics() ([]string, error) {
-	if len(r.Params) > 0 {
-		var params struct {
-			Topics []string `json:"topics"`
-		}
-		if err := json.Unmarshal(r.Params, &params); err != nil {
-			return nil, err
-		}
-		return params.Topics, nil
+	var params struct {
+		Topics []string `json:"topics"`
 	}
-	return r.Topics, nil
+	if err := json.Unmarshal(r.Params, &params); err != nil {
+		return nil, err
+	}
+	return params.Topics, nil
 }
 
 // serveFake accepts connections until the test ends, numbering them from one,
@@ -101,8 +97,8 @@ func writeRawFrame(t *testing.T, conn net.Conn, line string) {
 	}
 }
 
-func subscriptionAck(version int) map[string]any {
-	return map[string]any{"version": version, "id": "discord-rpc-subscribe", "ok": true}
+func subscriptionAck() map[string]any {
+	return map[string]any{"version": cliampipc.Protocol, "id": "discord-rpc-subscribe", "ok": true}
 }
 
 func invalidVersionAnswer() map[string]any {
@@ -116,19 +112,8 @@ func invalidVersionAnswer() map[string]any {
 	}
 }
 
-func playbackEventV2(observed int64, title string) map[string]any {
+func playbackEvent(observedMS int64, title string) map[string]any {
 	return map[string]any{
-		"event": cliampipc.PlaybackTopic,
-		"time":  observed,
-		"data": map[string]any{
-			"status": "playing", "title": title, "position": 12, "duration": 200,
-		},
-	}
-}
-
-func playbackEventV3(observedMS int64, title string) map[string]any {
-	return map[string]any{
-		"version": 3,
 		"event":   cliampipc.PlaybackTopic,
 		"time_ms": observedMS,
 		"data": map[string]any{
@@ -157,21 +142,18 @@ func TestCliampSubscriptionUsesProtocolThree(t *testing.T) {
 		} else if len(topics) != 1 || topics[0] != cliampipc.PlaybackTopic {
 			t.Errorf("topics = %v; want [%s]", topics, cliampipc.PlaybackTopic)
 		}
-		writeFrame(t, conn, subscriptionAck(3))
-		writeFrame(t, conn, playbackEventV3(1_700_000_000_000, "Track"))
+		writeFrame(t, conn, subscriptionAck())
+		writeFrame(t, conn, playbackEvent(1_700_000_000_000, "Track"))
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sub, err := cliampipc.Subscribe(ctx, socket, diag.Discard())
+	states, err := cliampipc.Subscribe(ctx, socket, diag.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sub.Protocol != 3 {
-		t.Errorf("Protocol = %d; want 3", sub.Protocol)
-	}
 	select {
-	case state := <-sub.States:
+	case state := <-states:
 		if state.Status != "playing" || state.Title != "Track" || state.Position != 12 {
 			t.Fatalf("state = %#v", state)
 		}
@@ -184,62 +166,37 @@ func TestCliampSubscriptionUsesProtocolThree(t *testing.T) {
 }
 
 // A Cliamp 2.x server answers a protocol 3 subscription with invalid_version.
-// The daemon must redial and speak protocol 2, and report the version it
-// settled on, so that --check tells the truth about the connection.
-func TestCliampSubscriptionFallsBackToVersionTwo(t *testing.T) {
+// 2.0 speaks to Cliamp 3 only, so that answer is an error naming the player line
+// the user has to install, not an invitation to fall back to a protocol the
+// removed plugin can no longer pair with.
+func TestCliampSubscriptionRefusesVersionTwo(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	connections := serveFake(t, socket, func(n int, conn net.Conn, request fakeRequest) {
-		switch n {
-		case 1:
-			if request.Version != 3 || request.Method != "events.subscribe" {
-				t.Errorf("first request = version %d method %q; want the protocol 3 attempt", request.Version, request.Method)
-			}
-			writeFrame(t, conn, invalidVersionAnswer())
-		case 2:
-			if request.Version != 2 || request.Method != "subscribe" {
-				t.Errorf("second request = version %d method %q; want the protocol 2 fallback", request.Version, request.Method)
-			}
-			topics, err := request.topics()
-			if err != nil {
-				t.Errorf("decode topics: %v", err)
-			} else if len(topics) != 1 || topics[0] != cliampipc.PlaybackTopic {
-				t.Errorf("topics = %v; want [%s]", topics, cliampipc.PlaybackTopic)
-			}
-			writeFrame(t, conn, subscriptionAck(2))
-			writeFrame(t, conn, playbackEventV2(1500, "Track"))
-		default:
-			t.Errorf("used connection %d; want exactly one fallback", n)
-		}
+	connections := serveFake(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
+		writeFrame(t, conn, invalidVersionAnswer())
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sub, err := cliampipc.Subscribe(ctx, socket, diag.Discard())
-	if err != nil {
-		t.Fatal(err)
+	_, err := cliampipc.Subscribe(ctx, socket, diag.Discard())
+	if err == nil {
+		t.Fatal("Subscribe() accepted a protocol 2 player; want an error")
 	}
-	if sub.Protocol != 2 {
-		t.Errorf("Protocol = %d; want 2", sub.Protocol)
-	}
-	select {
-	case state := <-sub.States:
-		if state.ObservedAt != 1500 {
-			t.Errorf("ObservedAt = %d; want the version 2 time value 1500", state.ObservedAt)
+	for _, want := range []string{"invalid_version", "Cliamp 3"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v; want it to name %q", err, want)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for playback state")
 	}
-	if got := connections.Load(); got != 2 {
-		t.Errorf("connections = %d; want 2", got)
+	if got := connections.Load(); got != 1 {
+		t.Errorf("connections = %d; want 1, with no fallback", got)
 	}
 }
 
-// A failure other than invalid_version is a real failure. Retrying it in the
-// older protocol would present a broken server as the wrong version and could
-// connect a second time to something that is not there.
-func TestCliampSubscriptionDoesNotFallBackOnAnotherError(t *testing.T) {
+// A failure other than invalid_version is a real failure. Retrying it would
+// present a broken server as the wrong version and could connect a second time
+// to something that is not there.
+func TestCliampSubscriptionDoesNotRetryAnotherError(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	connections := serveFake(t, socket, func(n int, conn net.Conn, request fakeRequest) {
+	connections := serveFake(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
 		writeFrame(t, conn, map[string]any{
 			"version": 3,
 			"ok":      false,
@@ -258,64 +215,36 @@ func TestCliampSubscriptionDoesNotFallBackOnAnotherError(t *testing.T) {
 		t.Fatalf("err = %v; want it to name the server error", err)
 	}
 	if got := connections.Load(); got != 1 {
-		t.Errorf("connections = %d; want 1, with no fallback", got)
-	}
-}
-
-// The fallback is spent once. If the version 2 attempt is also refused, the
-// daemon reports it rather than looping between the two protocols.
-func TestCliampSubscriptionFallsBackOnlyOnce(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	connections := serveFake(t, socket, func(n int, conn net.Conn, _ fakeRequest) {
-		writeFrame(t, conn, invalidVersionAnswer())
-	})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	_, err := cliampipc.Subscribe(ctx, socket, diag.Discard())
-	if err == nil {
-		t.Fatal("Subscribe() accepted two refused versions; want an error")
-	}
-	if !strings.Contains(err.Error(), "invalid_version") {
-		t.Fatalf("err = %v; want it to name the Cliamp error code", err)
-	}
-	if got := connections.Load(); got != 2 {
-		t.Errorf("connections = %d; want 2, one per protocol", got)
+		t.Errorf("connections = %d; want 1, with no retry", got)
 	}
 }
 
 // The acknowledgment is read before any event, so one that answers a protocol
-// we did not negotiate, or that is addressed to a different request, must be
-// refused rather than taken as a completed handshake. Either would otherwise
+// this daemon did not ask for, or that is addressed to a different request, must
+// be refused rather than taken as a completed handshake. Both would otherwise
 // leave the daemon reading playback for a request Cliamp may never have
 // understood.
 //
-// The fake behaves like a version 2 server: it refuses the first attempt with
-// invalid_version, then answers the fallback with the case's reply. Both cases
-// carry ok:true, so nothing but the envelope rule can refuse them: a rejected
-// handshake would pass this test for the wrong reason.
+// Both cases carry ok:true, so nothing but the envelope rule can refuse them: a
+// rejected handshake would pass this test for the wrong reason.
 func TestCliampSubscriptionReportsEveryUnusableAck(t *testing.T) {
 	cases := []struct {
 		name  string
 		reply string
 	}{
 		{
-			name:  "a version we did not negotiate",
-			reply: `{"version":1,"id":"discord-rpc-subscribe","ok":true}`,
+			name:  "a version we did not ask for",
+			reply: `{"version":2,"id":"discord-rpc-subscribe","ok":true}`,
 		},
 		{
 			name:  "an acknowledgment addressed to a different request",
-			reply: `{"version":2,"id":"discord-rpc-something-else","ok":true}`,
+			reply: `{"version":3,"id":"discord-rpc-something-else","ok":true}`,
 		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			socket := filepath.Join(t.TempDir(), "cliamp.sock")
-			serveFake(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
-				if request.Version != 2 {
-					writeFrame(t, conn, invalidVersionAnswer())
-					return
-				}
+			serveFake(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
 				writeRawFrame(t, conn, testCase.reply)
 			})
 
@@ -329,20 +258,18 @@ func TestCliampSubscriptionReportsEveryUnusableAck(t *testing.T) {
 }
 
 // A rejected subscription must surface Cliamp's structured error rather than a
-// JSON decode failure caused by reading the error object as a bare string. Both
-// protocols refuse it here, so the error under test is the one from the spent
-// fallback.
+// JSON decode failure caused by reading the error object as a bare string.
 func TestCliampSubscriptionReportsProtocolError(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	serveFake(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
-		writeFrame(t, conn, invalidVersionAnswer())
+		writeRawFrame(t, conn, `{"version":3,"ok":false,"error":{"code":"unavailable","message":"no dispatcher"}}`)
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if _, err := cliampipc.Subscribe(ctx, socket, diag.Discard()); err == nil {
 		t.Fatal("expected an error for a rejected subscription")
-	} else if !strings.Contains(err.Error(), "invalid_version") {
+	} else if !strings.Contains(err.Error(), "unavailable") {
 		t.Fatalf("err = %v, want it to name the Cliamp error code", err)
 	}
 }
@@ -358,18 +285,14 @@ func TestCliampSubscriptionReportsProtocolError(t *testing.T) {
 func TestCliampSubscriptionReportsDiscardedSnapshot(t *testing.T) {
 	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	serveFake(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
-		if request.Version != 2 {
-			writeFrame(t, conn, invalidVersionAnswer())
-			return
-		}
-		writeFrame(t, conn, subscriptionAck(2))
+	serveFake(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
+		writeFrame(t, conn, subscriptionAck())
 		writeFrame(t, conn, map[string]any{
-			"event": cliampipc.PlaybackTopic,
-			"time":  1000,
-			"data":  map[string]any{"title": "Track"},
+			"event":   cliampipc.PlaybackTopic,
+			"time_ms": 1_000_000,
+			"data":    map[string]any{"title": "Track"},
 		})
-		writeFrame(t, conn, playbackEventV2(1001, "Track"))
+		writeFrame(t, conn, playbackEvent(1_001_000, "Track"))
 	})
 
 	var captured bytes.Buffer
@@ -377,13 +300,13 @@ func TestCliampSubscriptionReportsDiscardedSnapshot(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sub, err := cliampipc.Subscribe(ctx, socket, logger)
+	states, err := cliampipc.Subscribe(ctx, socket, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	select {
-	case state := <-sub.States:
+	case state := <-states:
 		if state.ObservedAt != 1001 {
 			t.Fatalf("received the rejected snapshot (time %d), want the one published after it", state.ObservedAt)
 		}

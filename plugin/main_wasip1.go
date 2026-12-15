@@ -6,7 +6,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 
 	cliamp "github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/sdk"
 )
@@ -28,16 +27,6 @@ func init() { cliamp.Handle = handle }
 func handle(method string, params json.RawMessage) (any, error) {
 	if result, ok, err := command(method, hostDiagnostics{}); ok {
 		return result, err
-	}
-	transport, err := pluginTransport()
-	if err != nil {
-		return nil, err
-	}
-	if transport != defaultTransport {
-		return nil, logError(fmt.Sprintf(
-			"discord-rpc: transport %q is not supported by the WebAssembly plugin; use %q",
-			transport, defaultTransport,
-		))
 	}
 	switch method {
 	case "app.start", "track.change", "playback.state", "player.seek":
@@ -108,19 +97,6 @@ func showDiagnosticsScreen() error {
 		"columns": []string{"Field", "Value"},
 		"rows":    diagnosticsScreenRows(view, hidden),
 	}, nil)
-}
-
-// pluginTransport reads the same config.toml key the daemon reads, so a value
-// that would leave the halves on different transports is reported here too.
-func pluginTransport() (string, error) {
-	var config map[string]string
-	if err := cliamp.Call("config", nil, &config); err != nil {
-		return "", err
-	}
-	if config["transport"] == "" {
-		return defaultTransport, nil
-	}
-	return config["transport"], nil
 }
 
 // publish builds and sends one retained snapshot, then announces the track it
@@ -242,11 +218,6 @@ func (hostDiagnostics) Status() (string, error) {
 		return "", err
 	}
 	return player.Status, nil
-}
-
-// Transport returns the configured transport.
-func (hostDiagnostics) Transport() (string, error) {
-	return pluginTransport()
 }
 
 // Snapshot builds the snapshot an event-less publish would send, which is what

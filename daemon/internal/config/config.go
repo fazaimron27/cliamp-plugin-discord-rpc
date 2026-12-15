@@ -2,16 +2,13 @@
 package config
 
 // This file is the configuration surface: it names the settings the daemon runs
-// on, reads them from flags, environment variables, and Cliamp's config.toml,
-// and records which of those a transport value came from.
+// on and reads them from flags, environment variables, and Cliamp's config.toml.
 //
-// Two settings are joint with the plugin, because the Lua plugin reads the same
-// config.toml keys and has no command line or environment of its own. The
-// transport may still be overridden from this side, which is why its source is
-// recorded and why such an override is reported through TransportWarning rather
-// than obeyed quietly. The state path deliberately has no flag or environment
-// variable: an override here could only be made where the plugin cannot see it,
-// leaving the daemon watching a path nothing writes.
+// Two keys in that file belonged to the Lua plugin 2.0 removed: `transport` and
+// `state_path`. They are still read, but only so the daemon can say they are
+// ignored and name them for removal. Reading them is not validation: a value
+// 1.x would have rejected is ignored like any other, because there is no longer
+// a transport to point anywhere.
 
 import (
 	"errors"
@@ -22,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"time"
 )
 
 // DefaultApplicationID is the community-maintained Cliamp Discord application,
@@ -30,18 +26,11 @@ import (
 // CLIAMP_DISCORD_APP_ID, or the plugin section of Cliamp's config file.
 const DefaultApplicationID = "1537329890829926400"
 
-// The two playback event transports. IPC is the retained pub/sub stream that
-// current Cliamp builds expose; the file is the state document an older Cliamp
-// can write with cliamp.fs, restored from v1.4.0.
-const (
-	TransportIPC  = "ipc"
-	TransportFile = "file"
-)
-
-// DefaultStateMaxAge is how long a file transport document stays live after its
-// last heartbeat. The plugin heartbeats every 15s, so this tolerates two missed
-// beats before a crashed Cliamp stops being reported as playing.
-const DefaultStateMaxAge = 45 * time.Second
+// transportIPC is the only value of the removed transport key that described
+// this daemon's behavior. An explicit "ipc" is therefore not reported: it names
+// nothing the user has to change, while every other value is a leftover from a
+// player line 2.0 does not support.
+const transportIPC = "ipc"
 
 // Config contains all runtime settings needed by the daemon.
 type Config struct {
@@ -71,91 +60,28 @@ type Config struct {
 	LargeImage    string
 	LargeText     string
 	LastFMAPIKey  string
-	// Transport names the playback event source: TransportIPC or TransportFile.
-	// The plugin reads the same config.toml key, so the two halves agree unless
-	// one of them is overridden here.
-	Transport string
-	// TransportSource records where Transport came from: SourceFlag,
-	// SourceEnvironment, SourceFile, or SourceDefault.
-	TransportSource string
-	// TransportFromFile is the raw value config.toml carried, whatever won.
+	// TransportFromFile is the raw transport key config.toml carried, kept only
+	// so the daemon can report that 2.0 ignores it.
 	TransportFromFile string
-	// StatePath is the state document the file transport reads. The default is
-	// the path v1.4.0 wrote, which an existing legacy install already has.
-	StatePath string
-	// StatePathFromFile is the raw state_path key config.toml carried, or ""
-	// when it did not. StatePath also carries a default, so this is what tells
-	// a chosen path from one this program supplied.
+	// StatePathFromFile is the raw state_path key config.toml carried, kept for
+	// the same reason.
 	StatePathFromFile string
-	// StateMaxAge is how long a document stays live after its last heartbeat.
-	StateMaxAge time.Duration
 }
 
-// Where a transport value came from.
-const (
-	SourceFlag        = "flag"
-	SourceEnvironment = "environment"
-	SourceFile        = "config file"
-	SourceDefault     = "default"
-)
-
-// PluginTransport is the transport the Lua plugin will read, which is the value
-// config.toml names or, with no such key, the plugin's own default. That default
-// is part of the plugin's source, so it is repeated here as TransportIPC — the
-// transport guards beside the plugin, in statewatch's plugin contract test, hold
-// the two to each other.
-func (c Config) PluginTransport() string {
-	if c.TransportFromFile == "" {
-		return TransportIPC
-	}
-	return c.TransportFromFile
-}
-
-// TransportDisagreesWithPlugin reports whether this daemon was pointed at a
-// transport other than the one the plugin will use.
-//
-// The Lua plugin has no command line and no environment of its own: p:config()
-// reading config.toml is its only source, so an override here is the one way
-// the two halves can be made to disagree, and it is silent without this check —
-// the daemon would simply watch a file nothing writes, or subscribe to a stream
-// nothing publishes to.
-func (c Config) TransportDisagreesWithPlugin() bool {
-	if c.TransportSource != SourceFlag && c.TransportSource != SourceEnvironment {
-		return false
-	}
-	return c.PluginTransport() != c.Transport
-}
-
-// TransportWarning explains a transport override the plugin cannot see, or
-// returns "" when there is nothing to warn about. It names both halves, because
-// either of them could be the one to change.
-func (c Config) TransportWarning() string {
-	if !c.TransportDisagreesWithPlugin() {
-		return ""
-	}
-	return fmt.Sprintf(
-		"playback transport %s comes from the %s, but the plugin reads config.toml and will use %s: one of the two has to be changed to match",
-		c.Transport, c.TransportSource, c.PluginTransport(),
-	)
-}
-
-// DeprecationNotes returns one line per setting this release still honors and
-// 2.0 removes. It is the warning side of the deprecation: 1.x keeps the
-// behavior, and a user who upgrades to 2.0 should recognize every key it
-// names.
-//
-// It reads the raw config.toml values rather than the resolved ones, because a
-// default is not a choice a user made and warning about it would be noise.
+// DeprecationNotes returns one line per setting 2.0 no longer reads. They are
+// still parsed so the daemon can name what it ignored, rather than staying
+// silent about a key that used to change the behavior of the half the user is
+// missing.
 func (c Config) DeprecationNotes() []string {
 	var notes []string
-	if c.deprecatesFileTransport() {
+	if c.ignoresFileTransport() {
 		notes = append(notes, fmt.Sprintf(
-			"plugins.discord-rpc.transport = %q is deprecated: 1.x honors it and 2.0 removes it, because the WebAssembly plugin always uses %q",
-			c.TransportFromFile, TransportIPC,
+			"plugins.discord-rpc.transport = %q is ignored since 2.0: the WebAssembly plugin always publishes over IPC, so the key can be removed",
+			c.TransportFromFile,
 		))
 	}
 	if c.StatePathFromFile != "" {
-		notes = append(notes, "plugins.discord-rpc.state_path is deprecated: 1.x honors it and 2.0 removes it, because the state document existed for Cliamp 1")
+		notes = append(notes, "plugins.discord-rpc.state_path is ignored since 2.0: the state document belonged to Cliamp 1, so the key can be removed")
 	}
 	return notes
 }
@@ -164,7 +90,7 @@ func (c Config) DeprecationNotes() []string {
 // a report line that has room for the names but not the sentences.
 func (c Config) DeprecatedSettings() []string {
 	var settings []string
-	if c.deprecatesFileTransport() {
+	if c.ignoresFileTransport() {
 		settings = append(settings, "transport")
 	}
 	if c.StatePathFromFile != "" {
@@ -173,24 +99,19 @@ func (c Config) DeprecatedSettings() []string {
 	return settings
 }
 
-// deprecatesFileTransport reports whether config.toml chose the transport 2.0
-// removes. An explicit "ipc" is not a deprecation: it is the only transport
-// the WebAssembly plugin has.
-func (c Config) deprecatesFileTransport() bool {
-	return c.TransportFromFile != "" && c.TransportFromFile != TransportIPC
+// ignoresFileTransport reports whether config.toml chose a transport 2.0 no
+// longer reads. An explicit "ipc" is not reported: it names the behavior every
+// release now has, so there is nothing for the user to change.
+func (c Config) ignoresFileTransport() bool {
+	return c.TransportFromFile != "" && c.TransportFromFile != transportIPC
 }
 
 // Load parses command-line arguments, then fills credentials from environment
 // variables and the dedicated [plugins.discord-rpc] Cliamp config section.
 //
-// The transport flag defaults to empty so that an unset one falls through to
-// config.toml, which is the one source the Lua plugin can also read. A transport
-// naming neither of the two known values is rejected rather than fallen back
-// from, because a misspelled value would otherwise start the daemon on the wrong
-// source and look exactly like a Cliamp that sends nothing. A non-positive
-// maximum age is rejected for the same kind of reason: a zero window would clear
-// every document the moment it arrived, so the file transport could never show
-// anything.
+// The removed transport and state-path keys are read without validation: 2.0 has
+// no transport to select, so any value is a leftover to report rather than a
+// setting to refuse.
 func Load(args []string) (Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -212,8 +133,6 @@ func Load(args []string) (Config, error) {
 	flags.StringVar(&cfg.CliampConfig, "config", filepath.Join(home, ".config", "cliamp", "config.toml"), "Cliamp config file `path` containing Discord RPC credentials")
 	flags.StringVar(&cfg.LargeImage, "large-image", envOr("CLIAMP_DISCORD_LARGE_IMAGE", "cliamp"), "Discord application asset `key`")
 	flags.StringVar(&cfg.LargeText, "large-text", envOr("CLIAMP_DISCORD_LARGE_TEXT", "Cliamp"), "large image hover `text`")
-	flags.StringVar(&cfg.Transport, "transport", envOr("CLIAMP_DISCORD_TRANSPORT", ""), "playback event `transport`: ipc or file (or CLIAMP_DISCORD_TRANSPORT)")
-	flags.DurationVar(&cfg.StateMaxAge, "max-age", DefaultStateMaxAge, "clear presence after the file transport's heartbeat exceeds `duration`")
 	if err := flags.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -273,34 +192,9 @@ func Load(args []string) (Config, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("read playback transport: %w", err)
 	}
-	switch {
-	case cfg.Transport != "" && given["transport"]:
-		cfg.TransportSource = SourceFlag
-	case cfg.Transport != "":
-		cfg.TransportSource = SourceEnvironment
-	case cfg.TransportFromFile != "":
-		cfg.Transport = cfg.TransportFromFile
-		cfg.TransportSource = SourceFile
-	default:
-		cfg.Transport = TransportIPC
-		cfg.TransportSource = SourceDefault
-	}
-	if cfg.Transport != TransportIPC && cfg.Transport != TransportFile {
-		return Config{}, fmt.Errorf(
-			"playback transport %q from the %s is not one of %q or %q",
-			cfg.Transport, cfg.TransportSource, TransportIPC, TransportFile,
-		)
-	}
 	cfg.StatePathFromFile, err = readTOMLValue(cfg.CliampConfig, "plugins.discord-rpc", "state_path")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("read state file path: %w", err)
-	}
-	cfg.StatePath = cfg.StatePathFromFile
-	if cfg.StatePath == "" {
-		cfg.StatePath = filepath.Join(home, ".local", "share", "cliamp", "rpc-state.json")
-	}
-	if cfg.StateMaxAge <= 0 {
-		return Config{}, errors.New("max age must be positive")
 	}
 	if cfg.CliampSocket == "" {
 		return Config{}, errors.New("Cliamp socket path must not be empty")

@@ -656,8 +656,8 @@ func TestUpdateDrivesThePluginHalfAndTheRestart(t *testing.T) {
 // The plugin half must be installed by the Cliamp that owns the socket, not by
 // whichever binary PATH resolves. A machine can run a Cliamp 3 build while the
 // released 2.5 binary is still first on PATH, and the two lines install
-// different plugin formats. Using PATH there would update the Lua half and
-// leave the wasm the running player loads at its old version.
+// different plugin formats. Using PATH there could update a plugin the running
+// player does not load, leaving the wasm it reads at its old version.
 func TestUpdateInstallsThePluginWithTheRunningPlayer(t *testing.T) {
 	newRelease := "v" + newerLine(t)
 	h := newHarness()

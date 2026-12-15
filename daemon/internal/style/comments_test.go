@@ -30,10 +30,9 @@ package style_test
 //     top-level one.
 //
 // Two exemptions come from reading the tree rather than from taste. A grouped
-// const or var block may be documented once for the block or once per spec —
-// config.go does the first, statewatch.go the second — so requiring both would
-// flag a dozen legitimate lines. And a doc comment on a struct field is not a
-// declaration comment, so fields stay out of scope.
+// const or var block may be documented once for the block or once per spec, so
+// requiring both would flag a dozen legitimate lines. And a doc comment on a
+// struct field is not a declaration comment, so fields stay out of scope.
 //
 // Two parts are deliberately left to review, because no syntax tree can judge
 // them: whether a trailing comment annotates a value or explains logic, and
@@ -145,8 +144,7 @@ func TestCommentConvention(t *testing.T) {
 //
 // A walk that found nothing would satisfy every rule by having nothing to check,
 // which is the one way this guard could pass while the convention rots.
-// release_test.go fails the same way when a file it scans loses its pin, and the
-// Lua contract harness fails when a scenario publishes nothing.
+// release_test.go fails the same way when a file it scans loses its pin.
 func parseDaemon(t *testing.T) []source {
 	t.Helper()
 	var sources []source
@@ -329,9 +327,8 @@ func specsOf(s source, decl *ast.GenDecl, spec ast.Spec) []site {
 // comment wins where it has one; where it does not, the block's comment covers
 // it, and the result is marked as a group comment so the identifier rule knows
 // not to read a block-wide sentence as this name's opening words. Both forms are
-// in the tree: config.go documents a whole transport block once, and
-// statewatch.go documents each spec inside its block and leaves the block itself
-// uncommented.
+// in the tree: some blocks carry one comment for every spec, and others document
+// each spec and leave the block itself uncommented.
 func documentedBy(s source, name *ast.Ident, own, group *ast.CommentGroup, block bool) site {
 	doc, fromGroup := own, false
 	if doc == nil {

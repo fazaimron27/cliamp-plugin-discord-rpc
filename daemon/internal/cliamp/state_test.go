@@ -1,11 +1,10 @@
 package cliamp_test
 
 // This file tests the state request against a fake Cliamp socket: the protocol
-// 3 request and its result, the fallback to the version 2 snapshot, and the
-// answers that must be reported as failures rather than read as an empty track.
-// An empty track is indistinguishable from "the player holds no artwork", so a
-// malformed reply that decoded to one would silently disable the tier that
-// depends on it.
+// 3 request and its result, and the answers that must be reported as failures
+// rather than read as an empty track. An empty track is indistinguishable from
+// "the player holds no artwork", so a malformed reply that decoded to one would
+// silently disable the tier that depends on it.
 
 import (
 	"context"
@@ -18,14 +17,14 @@ import (
 	cliampipc "github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/cliamp"
 )
 
-// invalidVersionLine is what a version 2 server answers a version 3 request
+// invalidVersionLine is what a protocol 2 server answers a protocol 3 request
 // with: the request was understood, and its version was refused.
 const invalidVersionLine = `{"version":2,"ok":false,"error":{"code":"invalid_version","message":"unsupported protocol version"}}`
 
 // serveState hands each connection to handle and records every request it saw,
-// so a test can inspect the protocol sequence as well as the decode. The
-// handler writes its own answer, because one case deliberately lets the client
-// hang up before the reply is finished.
+// so a test can inspect the exchange as well as the decode. The handler writes
+// its own answer, because one case deliberately lets the client hang up before
+// the reply is finished.
 func serveState(t *testing.T, socket string, handle func(n int, conn net.Conn, request fakeRequest)) <-chan fakeRequest {
 	t.Helper()
 	requests := make(chan fakeRequest, 4)
@@ -36,22 +35,9 @@ func serveState(t *testing.T, socket string, handle func(n int, conn net.Conn, r
 	return requests
 }
 
-// serveVersionTwoState models the released player: a version 3 request is
-// refused and the version 2 request gets the case's answer.
-func serveVersionTwoState(t *testing.T, socket, reply string) <-chan fakeRequest {
-	t.Helper()
-	return serveState(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
-		if request.Version != 2 {
-			writeRawFrame(t, conn, invalidVersionLine)
-			return
-		}
-		writeRawFrame(t, conn, reply)
-	})
-}
-
-// TestStateReadsVersionThreeState covers the newer exchange: a protocol 3
-// state.get whose answer carries the state itself in result.
-func TestStateReadsVersionThreeState(t *testing.T) {
+// TestStateReadsProtocolThreeState covers the exchange: a protocol 3 state.get
+// whose answer carries the state itself in result.
+func TestStateReadsProtocolThreeState(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	requests := serveState(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
 		if request.Version != 3 {
@@ -85,35 +71,38 @@ func TestStateReadsVersionThreeState(t *testing.T) {
 	}
 }
 
-// TestStateFallsBackToVersionTwo pins the request sequence against the
-// released player: version 3 first, then the version 2 frame after
-// invalid_version, and the snapshot underneath the snapshot key.
-func TestStateFallsBackToVersionTwo(t *testing.T) {
+// A protocol 2 answer is a player line this release cannot use, so the state
+// request reports it as such instead of asking again in the older protocol.
+func TestStateRefusesProtocolTwo(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	requests := serveVersionTwoState(t, socket, `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"spotify:track:abc","album_art_url":"https://i.scdn.co/image/x"}}}`)
+	requests := serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
+		writeRawFrame(t, conn, invalidVersionLine)
+	})
 
-	snapshot, err := cliampipc.State(context.Background(), socket)
-	if err != nil {
-		t.Fatalf("State() error = %v", err)
+	_, err := cliampipc.State(context.Background(), socket)
+	if err == nil {
+		t.Fatal("State() accepted a protocol 2 answer; want an error")
 	}
-	if snapshot.Track.Path != "spotify:track:abc" || snapshot.Track.AlbumArtURL != "https://i.scdn.co/image/x" {
-		t.Errorf("snapshot = %#v; want the version 2 track and artwork", snapshot)
+	for _, want := range []string{"invalid_version", "Cliamp 3"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v; want it to name %q", err, want)
+		}
 	}
-
 	first := <-requests
-	if first.Version != 3 || first.Method != "state.get" {
-		t.Errorf("first request = version %d method %q; want the version 3 attempt", first.Version, first.Method)
+	if first.Version != 3 {
+		t.Errorf("first request version = %d; want 3", first.Version)
 	}
-	second := <-requests
-	if second.Version != 2 || second.Method != "state.get" {
-		t.Errorf("second request = version %d method %q; want the version 2 fallback", second.Version, second.Method)
+	select {
+	case extra := <-requests:
+		t.Errorf("made a second request (version %d); want no fallback", extra.Version)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 
-// TestStateDoesNotFallBackOnAnotherError keeps a real failure from being
-// presented as the wrong protocol. Only invalid_version earns a retry, and it
-// is spent once.
-func TestStateDoesNotFallBackOnAnotherError(t *testing.T) {
+// TestStateDoesNotRetryAnotherError keeps a real failure from being presented
+// as the wrong protocol. Only invalid_version names a player line, and even that
+// is not retried.
+func TestStateDoesNotRetryAnotherError(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	requests := serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
 		writeRawFrame(t, conn, `{"version":3,"id":"discord-rpc-state","ok":false,"error":{"code":"unavailable","message":"no dispatcher"}}`)
@@ -131,7 +120,7 @@ func TestStateDoesNotFallBackOnAnotherError(t *testing.T) {
 	}
 	select {
 	case extra := <-requests:
-		t.Errorf("made a second request (version %d); want no fallback", extra.Version)
+		t.Errorf("made a second request (version %d); want no retry", extra.Version)
 	case <-time.After(50 * time.Millisecond):
 	}
 }
@@ -145,59 +134,48 @@ func TestStateReportsEveryUnusableAnswer(t *testing.T) {
 		reply string
 	}{
 		{
-			name:  "a server that rejects the version in both protocols",
+			name:  "a server that rejects the version",
 			reply: invalidVersionLine,
 		},
 		{
-			name:  "a version we did not negotiate, with nothing else wrong with it",
-			reply: `{"version":1,"id":"discord-rpc-state","ok":true,"snapshot":{}}`,
+			name:  "a version we did not ask for, with nothing else wrong with it",
+			reply: `{"version":1,"id":"discord-rpc-state","ok":true,"result":{}}`,
 		},
 		{
 			name:  "an answer addressed to a different request",
-			reply: `{"version":2,"id":"discord-rpc-something-else","ok":true,"snapshot":{}}`,
+			reply: `{"version":3,"id":"discord-rpc-something-else","ok":true,"result":{}}`,
 		},
 		{
 			name:  "a structured error",
-			reply: `{"version":2,"id":"discord-rpc-state","ok":false,"error":{"code":"unavailable","message":"no dispatcher"}}`,
+			reply: `{"version":3,"id":"discord-rpc-state","ok":false,"error":{"code":"unavailable","message":"no dispatcher"}}`,
 		},
 		{
 			name:  "a failure with no error object",
-			reply: `{"version":2,"id":"discord-rpc-state","ok":false}`,
+			reply: `{"version":3,"id":"discord-rpc-state","ok":false}`,
 		},
 		{
 			name:  "a success with no state",
-			reply: `{"version":2,"id":"discord-rpc-state","ok":true}`,
+			reply: `{"version":3,"id":"discord-rpc-state","ok":true}`,
 		},
 		{
-			name:  "a snapshot that is not an object",
-			reply: `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":"nope"}`,
+			name:  "a state that is not an object",
+			reply: `{"version":3,"id":"discord-rpc-state","ok":true,"result":"nope"}`,
 		},
 		{
 			name:  "an undecodable frame",
-			reply: `{"version":2,`,
+			reply: `{"version":3,`,
 		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			socket := filepath.Join(t.TempDir(), "cliamp.sock")
-			serveVersionTwoState(t, socket, testCase.reply)
+			serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
+				writeRawFrame(t, conn, testCase.reply)
+			})
 			if snapshot, err := cliampipc.State(context.Background(), socket); err == nil {
 				t.Fatalf("State() = %+v, nil; want an error", snapshot)
 			}
 		})
-	}
-}
-
-// A version 3 success that carries no result is the same failure as the version
-// 2 one: there is no state to read, and an empty track would claim there is.
-func TestStateReportsAVersionThreeAnswerWithNoState(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "cliamp.sock")
-	serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
-		writeRawFrame(t, conn, `{"version":3,"id":"discord-rpc-state","ok":true}`)
-	})
-
-	if _, err := cliampipc.State(context.Background(), socket); err == nil {
-		t.Fatal("State() accepted a version 3 answer with no result; want an error")
 	}
 }
 
@@ -210,12 +188,8 @@ func TestStateReportsAVersionThreeAnswerWithNoState(t *testing.T) {
 func TestStateReportsAnOversizedReply(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	padding := strings.Repeat("x", 256*1024)
-	oversized := `{"version":2,"id":"discord-rpc-state","ok":true,"snapshot":{"track":{"path":"` + padding + `"}}}`
-	serveState(t, socket, func(_ int, conn net.Conn, request fakeRequest) {
-		if request.Version != 2 {
-			writeRawFrame(t, conn, invalidVersionLine)
-			return
-		}
+	oversized := `{"version":3,"id":"discord-rpc-state","ok":true,"result":{"track":{"path":"` + padding + `"}}}`
+	serveState(t, socket, func(_ int, conn net.Conn, _ fakeRequest) {
 		_, _ = conn.Write([]byte(oversized + "\n"))
 	})
 
@@ -234,8 +208,7 @@ func TestStateReportsAMissingSocket(t *testing.T) {
 }
 
 // TestStateReportsASilentListener covers a connection that closes without
-// answering, which must not read as an empty track either. A silent socket is
-// not a version refusal, so there is no fallback to mask it.
+// answering, which must not read as an empty track either.
 func TestStateReportsASilentListener(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	listener, err := net.Listen("unix", socket)

@@ -9,16 +9,13 @@ the [README](../README.md), not this file.
 
 ## What a version names
 
-One tag names the whole release. The `cliamp-rpcd` daemon, `discord-rpc.lua`,
-and `discord-rpc.wasm` all carry the same number, and the release workflow
-refuses a tag that disagrees with `version.Number`. There is no per-half
-version.
+One tag names the whole release. The `cliamp-rpcd` daemon and
+`discord-rpc.wasm` both carry the same number, and the release workflow refuses
+a tag that disagrees with `version.Number`. There is no per-half version.
 
 The number describes the release, not each file. A change that touches only
-the WebAssembly plugin still moves the shared version, and the Lua file
-changes by one line: its `VERSION` pin. A release can therefore add a
-wasm-only feature while a Cliamp 2.x user sees a new version with unchanged
-Lua behavior. That is correct. The release shipped; that half did not change.
+the WebAssembly plugin still moves the shared version, because the two halves
+ship together and are installed together.
 
 A plugin and a daemon are supported together when they come from the same
 release line, meaning the same major and minor components. `version.Relate`
@@ -31,8 +28,8 @@ Semantic Versioning leaves "public API" to the project, so this repository
 defines it. A version makes compatibility promises for three surfaces:
 
 - **The pairing contract.** The retained IPC topic, the snapshot's fields and
-  schema, and the transport semantics (`ipc`, `file`, `state_path`). A daemon
-  and a plugin that disagree here do not work together.
+  schema, and the IPC protocol version. A daemon and a plugin that disagree
+  here do not work together.
 - **The user surface.** `cliamp-rpcd` flags, `config.toml` keys, install
   paths, the plugin ID `discord-rpc`, and the plugin's commands and key
   bindings.
@@ -155,7 +152,6 @@ Until then, cut a final release or tag nothing.
    `chore/release-vX.Y.Z`.
 2. Make one commit, `chore(release): vX.Y.Z`, moving every pin:
    - `daemon/internal/version/version.go` (`Number`)
-   - `discord-rpc.lua` (`local VERSION`)
    - `plugin/snapshot.go` (`pluginVersion`)
    - `plugin/plugin.json` (`version`)
    - `install.sh`, twice: the default and the `--version` help
@@ -165,7 +161,7 @@ Until then, cut a final release or tag nothing.
    ```sh
    gofmt -l .
    go vet ./...
-   CLIAMP_REQUIRE_LUA=1 go test -race -count=1 ./...
+   go test -race -count=1 ./...
    ```
 4. Open the PR from the template, wait for CI, and merge it.
 5. Tag the merge commit, not the branch head:
@@ -201,8 +197,8 @@ one exception; two earlier releases predate it.
 
 Two later releases are worth keeping as positive examples. 1.13.0 shipped the
 WebAssembly port as a minor, because it added a file and left the payload
-alone. The release that added SoundCloud covers changed the Lua file only in
-its pin, which is the shared-number rule working as intended.
+alone. The release that added SoundCloud covers changed the plugin only in its
+pin, which is the shared-number rule working as intended.
 
 The table records the deviations; it does not schedule a retag. A rule that
 cannot explain its own history is a rule someone will argue with, and one that
