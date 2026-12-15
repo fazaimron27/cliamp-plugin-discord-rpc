@@ -219,14 +219,33 @@ function Add-ToUserPath {
   [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ';' + $Directory), 'User')
 }
 
+function Invoke-Native {
+  param([string]$Executable, [string[]]$Arguments, [switch]$Capture)
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  $text = ''
+  try {
+    if ($Capture) {
+      $text = (& $Executable @Arguments 2>&1 | Out-String)
+    } else {
+      & $Executable @Arguments
+    }
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+  return @{ Text = $text; Code = $code }
+}
+
 function Preflight-Player {
   param([string]$Executable)
-  $helpText = (& $Executable --help 2>&1 | Out-String)
-  if ($helpText -notmatch '--preflight') {
+  $help = Invoke-Native -Executable $Executable -Arguments @('--help') -Capture
+  if ($help.Text -notmatch '--preflight') {
     return $null
   }
-  $output = (& $Executable --preflight 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0) {
+  $result = Invoke-Native -Executable $Executable -Arguments @('--preflight') -Capture
+  $output = $result.Text.Trim()
+  if ($result.Code -ne 0) {
     [Console]::Error.WriteLine($output)
     Fail 'this release needs Cliamp 3; nothing was installed'
   }
@@ -244,17 +263,17 @@ function Install-Plugin {
   Write-Step ''
   Write-Step "Installing the Discord RPC plugin through $Player"
   Write-Step 'Cliamp prints the declared permissions and asks for approval.'
-  & $Player plugins remove discord-rpc 2>&1 | Out-Null
+  $null = Invoke-Native -Executable $Player -Arguments @('plugins', 'remove', 'discord-rpc') -Capture
   $approval = @()
   if ($script:assumeYes) {
     $approval = @('--yes')
   }
-  & $Player plugins install $Wasm @approval
-  if ($LASTEXITCODE -ne 0) {
+  $installed = Invoke-Native -Executable $Player -Arguments (@('plugins', 'install', $Wasm) + $approval)
+  if ($installed.Code -ne 0) {
     Fail "the plugin was not installed; finish with: $Player plugins install $Wasm"
   }
-  & $Player plugins reload discord-rpc 2>&1 | Out-Null
-  if ($LASTEXITCODE -ne 0) {
+  $reloaded = Invoke-Native -Executable $Player -Arguments @('plugins', 'reload', 'discord-rpc') -Capture
+  if ($reloaded.Code -ne 0) {
     Write-Step 'If Cliamp is running, restart it to load the plugin.'
   }
 }
@@ -322,9 +341,9 @@ function Main {
   $preflightSupported = $null -ne $player
   if ($script:withPlugin -and -not $player) {
     if (-not $preflightSupported) {
-      Fail "release $($script:version) predates --preflight, so --with-plugin cannot resolve the player; install the plugin with: cliamp plugins install $($script:repository)@$($script:version)"
+      Fail "release $installedVersion predates --preflight, so --with-plugin cannot resolve the player; install the plugin with: cliamp plugins install $($script:repository)@$installedVersion"
     }
-    Fail "no running Cliamp 3 was found; start Cliamp 3, then rerun with --with-plugin (or install the plugin later with: cliamp plugins install $($script:repository)@$($script:version))"
+    Fail "no running Cliamp 3 was found; start Cliamp 3, then rerun with --with-plugin (or install the plugin later with: cliamp plugins install $($script:repository)@$installedVersion)"
   }
 
   New-Item -ItemType Directory -Force -Path $script:binDir | Out-Null
@@ -377,7 +396,7 @@ function Main {
   if (-not $script:withPlugin) {
     Write-Step ''
     Write-Step 'The Discord RPC plugin was not installed by this run. To install it:'
-    Write-Step "  cliamp plugins install $($script:repository)@$($script:version)"
+    Write-Step "  cliamp plugins install $($script:repository)@$installedVersion"
   }
 }
 

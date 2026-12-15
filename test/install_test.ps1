@@ -225,6 +225,23 @@ func main() {
     Fail "--with-plugin did not ask the player to load the new copy:`n$recorded"
   }
 
+  # A release archive unpacks into a directory named for it, and the version
+  # in that name is the release being installed, not the pinned default the
+  # script carries.
+  Remove-TestTask
+  $archive = Join-Path $work 'cliamp-plugin-discord-rpc_v9.9.9_windows_amd64'
+  New-Item -ItemType Directory -Force -Path $archive | Out-Null
+  Copy-Item -Path (Join-Path $stage '*') -Destination $archive
+  $prefix = New-Prefix 'archive-name'
+  $result = Invoke-PowerShellScript -Script (Join-Path $archive 'install.ps1') -Arguments @('--bin-dir', $prefix)
+  Assert-Code $result 'an install from an archive-named directory'
+  if ($result.Output -notmatch 'Installed cliamp-rpcd v9\.9\.9') {
+    Fail "an archive-named directory did not report its own version:`n$($result.Output)"
+  }
+  if ($result.Output -notmatch 'plugins install .*@v9\.9\.9') {
+    Fail "the plugin hint named a version other than the archive's:`n$($result.Output)"
+  }
+
   Set-Content -LiteralPath $calls -Value ''
   Remove-TestTask
   $prefix = New-Prefix 'notty'
