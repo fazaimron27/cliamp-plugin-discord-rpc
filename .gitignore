@@ -13,3 +13,4 @@
 # of the shipped tree. They are written under docs/superpowers/ by the spec-driven
 # workflow and must not be committed.
 /docs/superpowers/
+/docs/opencode/
