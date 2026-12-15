@@ -166,8 +166,8 @@ Until then, cut a final release or tag nothing.
    - `plugin/plugin.json` (`version`)
    - `install.sh`, twice: the default and the `--version` help
    - `install.ps1`, twice: the default and the `--version` help
-   - `README.md`, `docs/building.md`, and `docs/installing-windows.md`, in
-     commands and sample output
+   - `README.md`, `docs/building.md`, `docs/installing-windows.md`, and
+     `docs/installing-macos.md`, in commands and sample output
    - `discord-rpc.wasm`, rebuilt from `plugin/` so its embedded manifest
      carries the tag
 
@@ -197,9 +197,10 @@ Until then, cut a final release or tag nothing.
    The tag is annotated, and the workflow runs `gh release create
    --verify-tag`, so moving or force-updating it later is not a repair.
 7. The workflow compares the tag with `Number`, builds both Linux
-   architectures and the Windows amd64 zip, installs that zip on a Windows
-   runner, writes `checksums.txt`, attests the archives, and publishes
-   generated notes. Publishing waits for the Windows install to pass.
+   architectures, both macOS architectures, and the Windows amd64 zip, installs
+   the zip on a Windows runner and the arm64 tarball on a macOS runner, writes
+   `checksums.txt`, attests the archives, and publishes generated notes.
+   Publishing waits for both installs to pass.
 8. Verify the published release before announcing it: the daemon in the
    archive prints the version, the bundled `discord-rpc.wasm` manifest agrees,
    `sha256sum -c checksums.txt` passes, and `gh attestation verify <archive>
@@ -252,7 +253,8 @@ and `feat(scope)!: ...` for a major. The release PR is
 
 `TestReleasePinsAgreeWithVersionConstant` reads every pin and fails when one
 disagrees with `version.Number`. It also scans `README.md`, `docs/building.md`,
-and `docs/installing-windows.md` for any version-shaped string, rejects one
+`docs/installing-windows.md`, and `docs/installing-macos.md` for any
+version-shaped string, rejects one
 that is not the current release, and compares the README's quoted diagnostic
 line with what the command prints. The release workflow separately rejects a
 tag that differs from the constant.

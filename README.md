@@ -9,9 +9,11 @@ process on every install.
 ![Cliamp Discord Rich Presence](https://github.com/user-attachments/assets/f16ed6b7-052d-4bd3-b5a3-cdfc8fb64ff5)
 
 > [!NOTE]
-> The daemon is developed and tested on Linux and Windows; macOS is untested.
-> Prebuilt releases cover Linux (`x86_64`/`amd64`, `aarch64`/`arm64`) and
-> Windows (`x86_64`/`amd64`).
+> The daemon is developed and tested on Linux and Windows. The macOS runtime and
+> installer are tested in CI, but no Mac hardware has run it against a live
+> Discord client. Prebuilt releases cover Linux (`x86_64`/`amd64`,
+> `aarch64`/`arm64`), Windows (`x86_64`/`amd64`), and macOS (`x86_64`/`amd64`,
+> `arm64`).
 
 Upgrading from 1.x? The [migration guide](docs/migrating-to-2.0.md) is the short
 version: upgrade Cliamp, reinstall the plugin, remove two keys, and use the new
@@ -21,6 +23,7 @@ This README covers using the plugin: install, run, configure, troubleshoot.
 Building and internals live under [`docs/`](docs/) —
 [Building from source](docs/building.md),
 [Installing on Windows](docs/installing-windows.md),
+[Installing on macOS](docs/installing-macos.md),
 [Architecture](docs/architecture.md), and
 [Releasing](docs/releasing.md) for maintainers.
 
@@ -42,7 +45,7 @@ Building and internals live under [`docs/`](docs/) —
   - [Hide presence or open the diagnostics screen](#hide-presence-or-open-the-diagnostics-screen)
 - [Keep it running](#keep-it-running)
   - [Update an installed copy](#update-an-installed-copy)
-  - [Optional systemd user service](#optional-systemd-user-service)
+  - [Optional user service](#optional-user-service)
 - [Troubleshooting](#troubleshooting)
   - [Discord activity does not appear](#discord-activity-does-not-appear)
   - [The plugin has not published yet](#the-plugin-has-not-published-yet)
@@ -62,15 +65,16 @@ Building and internals live under [`docs/`](docs/) —
 - The Discord desktop client, signed in. Discord in a web browser does not
   expose the local IPC socket Rich Presence uses.
 - `curl`, `gh`, `sha256sum`, `tar`, and `systemctl` when installing from a
-  release on Linux.
+  release on Linux. macOS uses the base-system `shasum` and `launchctl` instead.
 
 The daemon and Discord must run in the same desktop user session. The supplied
-service is a systemd *user* service and needs no root access.
+service belongs to your user and needs no root access.
 
 Windows uses the same plugin and installer flags but a different service model:
 a per-user logon Scheduled Task instead of a systemd unit. See
 [Installing on Windows](docs/installing-windows.md) for the zip, `install.ps1`,
-and the task commands.
+and the task commands. macOS uses the same `install.sh` as Linux but a per-user
+launchd agent; see [Installing on macOS](docs/installing-macos.md).
 
 No Discord Developer Portal registration and no Last.fm API key are required.
 The community-maintained Cliamp Discord application is used by default, with its
@@ -82,10 +86,10 @@ key adds exact pages and its own images.
 
 ## Install
 
-One command installs the daemon and its systemd user unit, and can install the
-plugin and start the service in the same run. Go is not required. On Windows,
-download the zip and run `install.ps1` instead; see
-[Installing on Windows](docs/installing-windows.md).
+One command installs the daemon and its user service, and can install the
+plugin and start the service in the same run. Go is not required. Linux gets a
+systemd user unit, macOS a launchd agent; on Windows, download the zip and run
+`install.ps1` instead. See the platform pages for those service commands.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.1.0/install.sh | sh
@@ -125,26 +129,28 @@ The installer:
   cannot load this release aborts the install with the found player named, and
   the installed binary and unit are left as they were. A machine with no Cliamp
   yet passes, so the daemon can be installed before the player.
-- Installs `cliamp-rpcd` to `~/.local/bin` and `cliamp-rpcd.service` to the
-  systemd user directory.
-- Reloads the systemd user manager.
+- Installs `cliamp-rpcd` to `~/.local/bin`.
+- On Linux, writes `cliamp-rpcd.service` to the systemd user directory and
+  reloads the user manager. On macOS, stages `cliamp-rpcd.plist` outside
+  `~/Library/LaunchAgents`, so a bare install does not start at login.
 
 The optional flags:
 
 | Flag | Effect |
 | --- | --- |
 | `--with-plugin` | Installs `discord-rpc.wasm` from the same verified archive through the running Cliamp, then asks it to reload. Cliamp prints the declared permissions and asks for approval. |
-| `--start` | Starts the user service now. It stays disabled, so it does not start at login. |
+| `--start` | Starts the user service now. It stays disabled (Linux) or staged (macOS), so it does not start at login. |
 | `--enable` | Starts the user service now and enables it at login. Not implied by `--start`. |
 | `--yes` | Approves the plugin trust without prompting. Required with `--with-plugin` when stdin is not a terminal. |
 | `--version VERSION` | Installs a named release instead of the current one. |
 | `--bin-dir DIR`, `--service-dir DIR` | Install somewhere other than the defaults. |
 
 A bare install prints the commands it did not run, including the plugin install
-and both `systemctl` commands, so nothing happens by surprise. Reinstalling over
-a daemon that is already running leaves the old binary in memory, so restart
-it: `systemctl --user restart cliamp-rpcd.service` for the service, or stop and
-start it in the terminal.
+and the service commands, so nothing happens by surprise. Reinstalling over a
+daemon that is already running leaves the old binary in memory, so restart it:
+`systemctl --user restart cliamp-rpcd.service` for the Linux service,
+`launchctl kickstart -k gui/$(id -u)/com.fazaimron27.cliamp-rpcd` for the macOS
+agent, or stop and start it in the terminal.
 
 Run `sh install.sh --help` for the full list.
 
@@ -176,8 +182,9 @@ To review the uninstaller first, download it with `curl -fsSL -o uninstall.sh`,
 inspect it, then run `sh uninstall.sh`.
 
 The uninstaller stops and disables the user service if it is active, removes the
-daemon and unit file, and preserves the Cliamp plugin, configuration, and
-playback state. Use `--bin-dir` and `--service-dir` if you installed to custom
+daemon and service definition, and preserves the Cliamp plugin, configuration,
+and playback state. On macOS it boots out the agent and removes both the staged
+and login copies. Use `--bin-dir` and `--service-dir` if you installed to custom
 locations. To remove the plugin as well:
 
 ```sh
@@ -525,7 +532,10 @@ there even though the mismatch warning stays quiet about it, and it names
 and then stays quiet until it can reach GitHub again. `--check` reports the same
 answer as its last line, and never fails because of it.
 
-### Optional systemd user service
+### Optional user service
+
+On Linux this is a systemd user unit; on macOS it is a launchd agent, and
+[Installing on macOS](docs/installing-macos.md) has the `launchctl` commands.
 
 The installer leaves the unit installed, disabled, and stopped unless `--start`
 or `--enable` was passed. To run the daemon automatically in your desktop
@@ -648,7 +658,9 @@ what lets the daemon be installed first.
 ### The service is installed but not started
 
 A bare install writes the unit and starts nothing, and prints the commands it
-did not run. Start it for this session, or start it now and at every login:
+did not run. On macOS the agent is staged and `--enable` is the step that moves
+it into `~/Library/LaunchAgents`. On Linux, start it for this session, or start
+it now and at every login:
 
 ```sh
 systemctl --user start cliamp-rpcd.service

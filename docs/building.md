@@ -127,22 +127,23 @@ before you trust a green run:
   [Architecture](architecture.md#testing) states the rule.
 
 CI runs the same things you would: `test -z "$(gofmt -l .)"`,
-`shellcheck -s sh install.sh uninstall.sh test/install_test.sh`,
+`shellcheck -s sh install.sh uninstall.sh test/install_test.sh
+test/build_windows_archive.sh test/build_darwin_archive.sh test/archive_test.sh`,
 `go vet ./...`, `go build ./daemon/cmd/cliamp-rpcd`, `go test -race ./...`, the
 plugin module's tests and a `GOOS=wasip1` build, and the installer harness. The
-release workflow adds a smoke step that installs from the packed archive into a
-temporary prefix and runs `--version`, so a broken archive fails before publish.
+release workflow adds smoke steps that install from the packed archives into a
+temporary prefix and run `--version`, so a broken archive fails before publish.
 
 ## Release pins
 
 The release version is written into more than one file — `version.Number` in
 `daemon/internal/version`, the WebAssembly plugin's `pluginVersion` and
 `plugin.json`, `install.sh` twice, `install.ps1` twice, the README, the Windows
-install page, this document, and the release workflow.
+and macOS install pages, this document, and the release workflow.
 `daemon/internal/version/release_test.go` reads them and fails when one
 disagrees with `version.Number`, because a stale pin in `install.sh` ships an
 archive whose bundled installer downloads the previous daemon. It scans the
-three documentation files by name, so a version pinned in a *new* file needs
+four documentation files by name, so a version pinned in a *new* file needs
 adding to that list, or it is a pin nothing checks. The migration guide is the
 deliberate exception: it names the old and new releases it moves between, so it
 is kept current by review instead. There is no Lua pin to move any more.
