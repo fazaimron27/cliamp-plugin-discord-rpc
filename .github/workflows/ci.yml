@@ -63,7 +63,7 @@ jobs:
           sudo apt-get install --yes build-essential shellcheck
 
       - name: Check shell scripts
-        run: shellcheck -s sh install.sh uninstall.sh
+        run: shellcheck -s sh install.sh uninstall.sh test/install_test.sh
 
       - name: Run tests
         run: go test -race ./...
@@ -73,3 +73,8 @@ jobs:
 
       - name: Build daemon
         run: go build ./daemon/cmd/cliamp-rpcd
+
+      - name: Test the installer
+        # Stubs cliamp and systemctl, so this exercises the flags and the
+        # preflight gate without a player or a service manager on the runner.
+        run: sh test/install_test.sh

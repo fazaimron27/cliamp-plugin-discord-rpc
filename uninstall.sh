@@ -73,4 +73,6 @@ fi
 
 printf '\nRemoved %s/cliamp-rpcd\n' "$bin_dir"
 printf 'Removed %s/cliamp-rpcd.service\n' "$service_dir"
-printf 'Cliamp plugin, configuration, and playback state were preserved.\n'
+printf 'Configuration and playback state were preserved.\n'
+printf 'The Cliamp plugin was preserved. To remove it too:\n'
+printf '  cliamp plugins remove discord-rpc\n'
