@@ -66,7 +66,8 @@ jobs:
       - name: Check shell scripts
         run: |
           shellcheck -s sh install.sh uninstall.sh test/install_test.sh \
-            test/build_windows_archive.sh
+            test/build_windows_archive.sh test/build_darwin_archive.sh \
+            test/archive_test.sh
 
       - name: Run tests
         run: go test -race ./...
@@ -90,7 +91,7 @@ jobs:
 
       - name: Cross-build for macOS
         # Same guard for macOS: compile and vet prove the build tags cover the
-        # platform, while the peer-credential and launchd work remains ahead.
+        # platform. The macOS job runs the runtime tests and service seam.
         env:
           GOOS: darwin
           GOARCH: arm64
@@ -190,19 +191,33 @@ jobs:
       - name: Run tests
         # TMPDIR is shortened to /tmp/t because macOS AF_UNIX paths are capped
         # near 104 bytes, and a long test name under a normal temp directory
-        # exceeds that. The daemon package is left to Linux: its update tests
-        # assert systemd commands, and macOS restart behavior arrives with M2.
+        # exceeds that. The daemon package's update tests assert systemd
+        # commands, so only its service seam is run here; the rest stays on
+        # Linux.
         run: |
           export TMPDIR=/tmp/t
           mkdir -p "$TMPDIR"
           packages=$(go list ./... | grep -v '/daemon/internal/daemon$')
           go test $packages
 
+      - name: Test the macOS service seam
+        run: go test ./daemon/internal/daemon -run TestServiceRestart
+
       - name: Vet every package for macOS
         run: go vet ./...
 
       - name: Build the daemon
         run: go build -o "$RUNNER_TEMP/cliamp-rpcd" ./daemon/cmd/cliamp-rpcd
+
+      - name: Install from the macOS release archive
+        # Built by the same script the release job uses, then installed with a
+        # stub launchctl, so a broken tarball or installer fails on a macOS
+        # runner before a tag exists.
+        run: |
+          set -eu
+          version=$(grep -oE '^const Number = "[0-9.]+"' daemon/internal/version/version.go | cut -d'"' -f2)
+          archive=$(sh test/build_darwin_archive.sh "v${version}" arm64 "$RUNNER_TEMP/dist")
+          sh test/archive_test.sh "$archive" "v${version}"
 
   windows-archive:
     name: Windows archive

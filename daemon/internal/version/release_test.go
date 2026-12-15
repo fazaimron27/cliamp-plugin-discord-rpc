@@ -160,7 +160,7 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 		allowed := map[string]bool{
 			"v" + number: true,
 		}
-		for _, name := range []string{"README.md", "docs/building.md", "docs/installing-windows.md"} {
+		for _, name := range []string{"README.md", "docs/building.md", "docs/installing-windows.md", "docs/installing-macos.md"} {
 			source := repoFile(t, name)
 
 			for _, loc := range regexp.MustCompile(`v[0-9]+\.[0-9]+\.[0-9]+`).FindAllStringIndex(source, -1) {
@@ -223,6 +223,22 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 		publish := strings.Index(source, "gh release create")
 		if publish < 0 || !strings.Contains(source[publish:], "dist/*.zip") {
 			t.Error("release.yml does not publish the Windows zip")
+		}
+	})
+
+	t.Run("darwin archive", func(t *testing.T) {
+		for _, workflow := range []string{".github/workflows/ci.yml", ".github/workflows/release.yml"} {
+			source := repoFile(t, workflow)
+			for _, script := range []string{"test/build_darwin_archive.sh", "test/archive_test.sh"} {
+				if !strings.Contains(source, script) {
+					t.Errorf("%s does not use %s", workflow, script)
+				}
+			}
+		}
+		source := repoFile(t, ".github/workflows/release.yml")
+		publish := strings.Index(source, "gh release create")
+		if publish < 0 || !strings.Contains(source[publish:], "dist/*.tar.gz") {
+			t.Error("release.yml does not publish the macOS tarball")
 		}
 	})
 }
