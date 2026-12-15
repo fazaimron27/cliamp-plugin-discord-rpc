@@ -266,7 +266,28 @@ func relation(reported string) (string, string) {
 	case version.Unsupported:
 		status = "fail"
 	}
-	return status, version.Explain(rel, reported, version.Number)
+	return status, version.Explain(rel, reported, version.Number) + relationRemedy(rel)
+}
+
+// relationRemedy names the command that replaces the half a relation says is
+// behind, so the plugin line and the release line of the report name one command
+// each. A matching pair names nothing: there is no job to do.
+//
+// The unsupported case names both flags rather than --update alone. A plugin from
+// another major line may sit on the newer side, and --update refuses a target on
+// a line other than the daemon's, so the combined command is the one that leaves
+// a matched pair whichever half is older.
+func relationRemedy(rel version.Relation) string {
+	switch rel {
+	case version.PluginBehind:
+		return "; update the plugin with: cliamp-rpcd --update"
+	case version.DaemonBehind:
+		return "; update the daemon with: cliamp-rpcd --upgrade"
+	case version.Unsupported:
+		return "; install matching halves with: cliamp-rpcd --upgrade --update"
+	default:
+		return ""
+	}
 }
 
 // redact shortens an application ID to a recognizable prefix. The daemon's own

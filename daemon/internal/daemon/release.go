@@ -82,15 +82,14 @@ func watchReleases(ctx context.Context, check releaseChecker, interval time.Dura
 // newerReleaseWarning is the sentence both the journal line and the --check report
 // are worded from, so the two cannot describe one release two ways.
 //
-// It names the one command that installs both halves. It used to name one command
-// per half, which was two chances to update one of them and be left with the
-// mismatched pairing this project's version check exists to warn about; the
-// flags it names drive both, and the restart follows. It spells both flags
-// rather than --update alone because 2.0 gives --update the plugin half only,
-// so the combined form is the one that keeps this meaning on either line.
+// It names the command due for the daemon half, --upgrade. 2.0 gives --update
+// the plugin half alone, so a sentence that named both flags would be telling a
+// user who asked about the daemon to update a half whose own report names
+// --update. Each line of --check names the command for the half it describes,
+// which is what makes the report a list of jobs rather than one combined guess.
 func newerReleaseWarning(tag string) string {
 	return fmt.Sprintf(
-		"a newer release exists: %s, and this daemon is v%s. Update both halves with: cliamp-rpcd --upgrade --update",
+		"a newer release exists: %s, and this daemon is v%s. Update the daemon with: cliamp-rpcd --upgrade",
 		tag, version.Number,
 	)
 }

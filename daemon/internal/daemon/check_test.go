@@ -274,6 +274,28 @@ func TestVersionMessagingSpeaksWithOneVoice(t *testing.T) {
 	}
 }
 
+// The report names the command due for each half. The release line is the
+// daemon's, so a newer release there names --upgrade; the plugin line is the
+// plugin's, so a plugin behind names --update. Naming both flags everywhere
+// would leave a reader to work out which half a line was about.
+func TestCheckNamesTheCommandDue(t *testing.T) {
+	newRelease := patchAheadLine(t)
+	var releaseOut bytes.Buffer
+	reportRelease(context.Background(), &fakeRelease{tag: newRelease}, &releaseOut)
+	if !strings.Contains(releaseOut.String(), "cliamp-rpcd --upgrade") {
+		t.Fatalf("the release line does not name --upgrade:\n%s", releaseOut.String())
+	}
+
+	pluginLine := olderLine(t)
+	socket := serveCheckCliamp(t, pluginLine)
+	cfg := config.Config{ApplicationID: config.DefaultApplicationID, CliampSocket: socket}
+	var out bytes.Buffer
+	check(context.Background(), cfg, newFakeDiscord(), fakeValidator{}, &out)
+	if !strings.Contains(out.String(), "cliamp-rpcd --update") {
+		t.Fatalf("the plugin line does not name --update:\n%s", out.String())
+	}
+}
+
 // A plugin on the daemon's own release line — here a pre-release of it — is
 // reported as the same line rather than warned about, so a matching install
 // does not nag.

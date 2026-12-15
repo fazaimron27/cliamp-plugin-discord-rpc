@@ -4,9 +4,9 @@
 package main
 
 // This file wires the process together. Configuration is read once at startup,
-// and the process then either answers and exits (--version, --check), installs a
-// release and exits (--update), or runs until it is interrupted,
-// clearing the activity on its way out.
+// and the process then either answers and exits (--version, --check,
+// --preflight), installs a release and exits (--upgrade, --update), or runs until
+// it is interrupted, clearing the activity on its way out.
 //
 // It is also the one place that decides where a running daemon's log lines go.
 // The two log.Fatal calls below stay on the standard library's logger, because
@@ -52,6 +52,11 @@ func main() {
 	}
 	if cfg.ShowCheck {
 		code := daemon.Check(ctx, cfg)
+		stop()
+		os.Exit(code)
+	}
+	if cfg.ShowPreflight {
+		code := daemon.Preflight(ctx, cfg)
 		stop()
 		os.Exit(code)
 	}
