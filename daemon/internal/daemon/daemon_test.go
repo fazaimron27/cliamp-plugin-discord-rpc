@@ -128,17 +128,19 @@ func serveCliampConnection(t *testing.T, conn net.Conn, pluginVersion, status st
 	<-release
 }
 
-// A plugin on an older release line must produce exactly one warning naming
+// A plugin on a different release line must produce exactly one warning naming
 // both versions, and the daemon must keep publishing: "warn, keep running" is
 // the chosen behavior, so the activity still reaches Discord. The warning is
-// asserted as the sentence version.Explain words, because the run loop and the
-// --check report share one wording rather than each wording it privately.
+// asserted as the sentence version.Explain words for the relation the fixture
+// actually produces, because the run loop and the --check report share one
+// wording rather than each wording it privately.
 func TestRunWarnsAndKeepsPublishingOnMismatchedPluginVersion(t *testing.T) {
 	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "cliamp.sock")
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	serveCliampEvent(t, socket, "1.4.0", release)
+	pluginLine := olderLine(t)
+	serveCliampEvent(t, socket, pluginLine, release)
 
 	logs, logger := captureLog()
 
@@ -149,7 +151,8 @@ func TestRunWarnsAndKeepsPublishingOnMismatchedPluginVersion(t *testing.T) {
 		_ = run(ctx, config.Config{CliampSocket: socket}, client, noArtwork{}, logger, logger, time.Now, presenceRefresh)
 	}()
 
-	expected := "discord-rpc " + version.Explain(version.PluginBehind, "1.4.0", version.Number)
+	relation := version.Relate(pluginLine, version.Number)
+	expected := "discord-rpc " + version.Explain(relation, pluginLine, version.Number)
 	waitFor(t, "the version mismatch to be reported", func() bool {
 		return strings.Contains(logs.String(), expected)
 	})
@@ -297,6 +300,7 @@ func TestVersionWatchNormalizesTagInDaemonAdvice(t *testing.T) {
 // spelled it.
 func TestVersionWatchRendersReportedVersionCleanly(t *testing.T) {
 	newer, older := newerLine(t), olderLine(t)
+	olderSentence := version.Explain(version.Relate(older, version.Number), older, version.Number)
 	tests := []struct {
 		plugin   string
 		expected string
@@ -304,7 +308,7 @@ func TestVersionWatchRendersReportedVersionCleanly(t *testing.T) {
 		{newer, "plugin v" + newer + " is newer than daemon"},
 		{"v" + newer, "plugin v" + newer + " is newer than daemon"},
 		{" " + newer + " ", "plugin v" + newer + " is newer than daemon"},
-		{"v" + older, "plugin v" + older + " is older than daemon v" + version.Number},
+		{"v" + older, olderSentence},
 	}
 	for _, test := range tests {
 		var watch versionWatch
