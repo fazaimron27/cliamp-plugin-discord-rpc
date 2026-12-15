@@ -134,6 +134,23 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 		}
 	})
 
+	t.Run("PowerShell installer default and help", func(t *testing.T) {
+		source := repoFile(t, "install.ps1")
+		patterns := []string{
+			`(?m)^\$defaultVersion = 'v([^']+)'`,
+			`(?m)^\s*--version VERSION[^\n]*\(default: v([0-9.]+)\)`,
+		}
+		for _, pattern := range patterns {
+			match := regexp.MustCompile(pattern).FindStringSubmatch(source)
+			if match == nil {
+				t.Fatalf("install.ps1 has no version pin matching %s", pattern)
+			}
+			if match[1] != number {
+				t.Fatalf("install.ps1 pins %q, want %q", match[1], number)
+			}
+		}
+	})
+
 	t.Run("documentation", func(t *testing.T) {
 		allowed := map[string]bool{
 			"v" + number: true,

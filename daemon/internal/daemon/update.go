@@ -1,14 +1,14 @@
 package daemon
 
 // This file is the self-update, split by half. --upgrade installs the daemon and
-// restarts its unit; --update installs the plugin through Cliamp. Both together
+// restarts its service; --update installs the plugin through Cliamp. Both together
 // install the daemon first and then the plugin, stopping on the first failure.
 // It installs forward and never back.
 //
-// Nothing here runs on its own and nothing here runs inside the unit. The unit
-// is hardened with ProtectHome=read-only, so a daemon started by it cannot write
-// the binary it would be replacing; installing is a process the user starts, and
-// this program is that process.
+// Nothing here runs on its own and nothing here runs inside the service. A
+// daemon started by the service manager cannot write the binary it would be
+// replacing; installing is a process the user starts, and this program is that
+// process.
 //
 // There is deliberately no way back. Nothing keeps the binary being replaced, so
 // an older release is only reachable by installing it from GitHub, and a command
@@ -18,7 +18,7 @@ package daemon
 // instead of served.
 //
 // The installing itself is not implemented here. The target release's own
-// install.sh is fetched and run, so the download, attestation, and checksum
+// installer is fetched and run, so the download, attestation, and checksum
 // rules have one implementation rather than two that can drift. The plugin half
 // is installed through the Cliamp that owns the configured socket rather than
 // through whatever cliamp PATH resolves; runningPlayer is where that choice
@@ -37,6 +37,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +70,9 @@ type runner interface {
 // rather than a direct read for the same reason as the rest: the plugin must be
 // installed by the player that will load it, and a test has to be able to put a
 // different answer there than the machine would.
+//
+// goos names the target platform rather than reading runtime.GOOS at each step,
+// so the Windows argv and tool list can be asserted on a Linux test run.
 type upgradeDeps struct {
 	runner   runner
 	lookPath func(string) (string, error)
@@ -80,26 +84,74 @@ type upgradeDeps struct {
 	pluginVersion func(context.Context, string) string
 	binary        string
 	binDir        string
+	goos          string
 }
 
-// upgradeTools are the commands a release install needs: the seven install.sh
-// checks on the download branch it will take, plus install, which it checks
-// unconditionally, and sh, which this program invokes itself.
-var upgradeTools = []string{"sh", "awk", "curl", "gh", "sha256sum", "tar", "uname", "mktemp", "install"}
+// installerTools are the commands a release install needs beyond the program that
+// runs the installer itself.
+//
+// The Unix list is what install.sh checks on its download branch, plus the
+// commands this program invokes or the script checks unconditionally. The Windows
+// list is shorter because install.ps1 is PowerShell: its download, hash, and zip
+// support are built in, and gh is the one outside command the attestation needs.
+func installerTools(goos string) []string {
+	if goos == "windows" {
+		return []string{"gh"}
+	}
+	return []string{"sh", "awk", "curl", "gh", "sha256sum", "tar", "uname", "mktemp", "install"}
+}
 
-// missingTools returns the first command in upgradeTools that PATH does not
+// powershellExecutable returns the PowerShell to run, preferring the Windows
+// PowerShell every supported Windows has and falling back to PowerShell 7. It
+// reports false when neither is on PATH.
+func powershellExecutable(lookPath func(string) (string, error)) (string, bool) {
+	for _, name := range []string{"powershell", "pwsh"} {
+		if _, err := lookPath(name); err == nil {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// missingTools returns the first command an install needs that PATH does not
 // hold, or an empty string when it holds them all.
 //
-// Checking here rather than letting install.sh fail means a missing command is
+// Checking here rather than letting the installer fail means a missing command is
 // one sentence naming it, before the first request, instead of an error from
 // inside a child process after the update has begun.
-func missingTools(lookPath func(string) (string, error)) string {
-	for _, name := range upgradeTools {
+func missingTools(goos string, lookPath func(string) (string, error)) string {
+	if goos == "windows" {
+		if _, ok := powershellExecutable(lookPath); !ok {
+			return "powershell"
+		}
+	}
+	for _, name := range installerTools(goos) {
 		if _, err := lookPath(name); err != nil {
 			return name
 		}
 	}
 	return ""
+}
+
+// installerCommand is how the fetched installer is started on each platform.
+//
+// The Unix branch hands the script to sh. The Windows branch has to name
+// PowerShell and pass -ExecutionPolicy Bypass, because a downloaded .ps1 is not
+// allowed to run under the default policy; an enterprise policy that refuses the
+// bypass still fails the install rather than silently skipping it. The tag and
+// directory are spelled in the flag style each script parses.
+func installerCommand(goos, scriptPath, target, binDir string, lookPath func(string) (string, error)) (string, []string, bool) {
+	if goos == "windows" {
+		shell, ok := powershellExecutable(lookPath)
+		if !ok {
+			return "", nil, false
+		}
+		return shell, []string{
+			"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+			"-File", scriptPath, "-Version", tag(target), "-BinDir", binDir,
+		}, true
+	}
+	return "sh", []string{scriptPath, "--version", tag(target), "--bin-dir", binDir}, true
 }
 
 // explicitTag validates a tag named on the command line, returning the normalized
@@ -159,20 +211,20 @@ func resolveLatest(ctx context.Context, releases releaseSource, out io.Writer) (
 //
 // The installed tag and the bin directory are passed on the command line, and
 // the script is written into a fresh temporary directory that it is run from.
-// That directory is the point of the whole arrangement: install.sh installs what
-// sits beside it without verifying anything, so the only safe place to run it is
-// somewhere nothing sits beside it. The script's absolute path is passed as well
-// as the directory, so the branch it takes depends on where the script is rather
-// than on the child honoring its working directory.
+// That directory is the point of the whole arrangement: the installer installs
+// what sits beside it without verifying anything, so the only safe place to run
+// it is somewhere nothing sits beside it. The script's absolute path is passed as
+// well as the directory, so the branch it takes depends on where the script is
+// rather than on the child honoring its working directory.
 //
 // The line this reports claims that the attestation and the checksum were
-// verified, which is a statement about install.sh rather than something this
+// verified, which is a statement about the installer rather than something this
 // program watched happen. It holds because of the two facts above: the empty
-// directory forces the download branch, and that branch runs gh attestation
-// verify and sha256sum -c under `set -eu`, so an exit status of zero is only
-// reachable once both have passed. A release whose install.sh dropped either
-// check would make this line false, which is the one thing to re-read here if
-// that ever changes.
+// directory forces the download branch, and that branch verifies provenance and
+// hash under a failure-stopping script, so an exit status of zero is only
+// reachable once both have passed. A release whose installer dropped either check
+// would make this line false, which is the one thing to re-read here if that ever
+// changes.
 func installRelease(ctx context.Context, target, binDir string, deps upgradeDeps, out io.Writer) int {
 	script, err := deps.releases.Script(ctx, tag(target))
 	if err != nil {
@@ -186,12 +238,17 @@ func installRelease(ctx context.Context, target, binDir string, deps upgradeDeps
 	}
 	defer os.RemoveAll(dir)
 
-	path := filepath.Join(dir, "install.sh")
+	path := filepath.Join(dir, release.InstallerName(deps.goos))
 	if err := os.WriteFile(path, script, 0o600); err != nil {
 		reportLine(out, "fail", "daemon", fmt.Sprintf("could not write the installer: %v", err))
 		return 1
 	}
-	output, err := deps.runner.Run(ctx, dir, "sh", path, "--version", tag(target), "--bin-dir", binDir)
+	command, args, ok := installerCommand(deps.goos, path, target, binDir, deps.lookPath)
+	if !ok {
+		reportLine(out, "fail", "daemon", "powershell is not on PATH")
+		return 1
+	}
+	output, err := deps.runner.Run(ctx, dir, command, args...)
 	if err != nil {
 		replay(out, output)
 		reportLine(out, "fail", "daemon", fmt.Sprintf("the installer failed: %v", err))
@@ -204,12 +261,6 @@ func installRelease(ctx context.Context, target, binDir string, deps upgradeDeps
 
 // pluginName is the plugin's name inside Cliamp, which is what trust takes.
 const pluginName = "discord-rpc"
-
-// serviceName is the systemd user unit a release installs.
-const serviceName = "cliamp-rpcd.service"
-
-// restartWarning is what a restart that could not be run leaves behind.
-const restartWarning = "cliamp-rpcd.service was not restarted: run systemctl --user try-restart cliamp-rpcd.service, or restart your daemon yourself"
 
 // installPlugin updates the plugin half through the Cliamp that owns the
 // daemon's socket.
@@ -366,28 +417,6 @@ func replay(out io.Writer, output []byte) {
 	}
 }
 
-// restart restarts a running daemon and says nothing about a stopped one.
-//
-// try-restart rather than restart: install.sh leaves the unit installed,
-// disabled, and stopped, and a restart would start it for a user who deliberately
-// runs the daemon in a terminal — possibly while that daemon is still running and
-// holding the socket. A restart that could not be run is a warning, because
-// try-restart cannot report "nothing was running" as distinct from "restarted",
-// and because a machine without systemd is doing nothing wrong.
-func restart(ctx context.Context, deps upgradeDeps, out io.Writer) {
-	if _, err := deps.lookPath("systemctl"); err != nil {
-		reportLine(out, "warn", "service", restartWarning)
-		return
-	}
-	output, err := deps.runner.Run(ctx, "", "systemctl", "--user", "try-restart", serviceName)
-	if err != nil {
-		replay(out, output)
-		reportLine(out, "warn", "service", restartWarning)
-		return
-	}
-	reportLine(out, "ok", "service", "restarted "+serviceName)
-}
-
 // upgrade runs the halves the flags name: --upgrade the daemon, --update the
 // plugin, both together the daemon and then the plugin.
 //
@@ -414,8 +443,8 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 		return 1
 	}
 	if cfg.ShowUpgrade {
-		if missing := missingTools(deps.lookPath); missing != "" {
-			fmt.Fprintf(out, "required command not found: %s (the release's install.sh needs it)\n", missing)
+		if missing := missingTools(deps.goos, deps.lookPath); missing != "" {
+			fmt.Fprintf(out, "required command not found: %s (the release's installer needs it)\n", missing)
 			return 1
 		}
 	}
@@ -453,7 +482,7 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 		return code
 	}
 	if !cfg.ShowUpdate {
-		restart(ctx, deps, out)
+		serviceRestart(ctx, deps, out)
 		if note := pluginUpdateNote(ctx, target, cfg.CliampSocket, deps); note != "" {
 			fmt.Fprintln(out, note)
 		}
@@ -461,7 +490,7 @@ func upgrade(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.Wr
 	}
 	pluginInstalled := installPlugin(ctx, target, cfg.CliampSocket, deps, out)
 	if pluginInstalled {
-		restart(ctx, deps, out)
+		serviceRestart(ctx, deps, out)
 	}
 	if !pluginInstalled {
 		return 1
@@ -542,8 +571,8 @@ func preflight(ctx context.Context, cfg config.Config, deps upgradeDeps, out io.
 // Nothing a child prints reaches the terminal on its own. The download progress
 // meters, the attestation dump, and the installer's own advice for a first-time
 // install are all noise around a command whose answer is one line, and no flag
-// turns them off: install.sh offers only --version, --bin-dir, and --service-dir,
-// and gh's attestation verify offers none. So the update reports in its own words
+// turns them off: the installers offer no quiet flag, and gh's attestation
+// verify offers none. So the update reports in its own words
 // and replays a child's output only when that child failed, where it is the
 // diagnosis rather than the noise.
 //
@@ -605,6 +634,7 @@ func newUpgradeDeps() upgradeDeps {
 		pluginVersion: reportedPluginVersion,
 		binary:        executablePath(),
 		binDir:        os.Getenv("CLIAMP_RPC_BIN_DIR"),
+		goos:          runtime.GOOS,
 	}
 }
 
@@ -677,7 +707,7 @@ func reportedPluginVersion(ctx context.Context, socketPath string) string {
 // where the reasoning for each lives.
 //
 // It runs the same way whatever started it. Started by hand it writes the plugin
-// through Cliamp; started by the unit it fails, because Cliamp is the user's
+// through Cliamp; started by the service it fails, because Cliamp is the user's
 // process and the hardened daemon has no way to reach it.
 func Update(ctx context.Context, cfg config.Config) int {
 	return upgrade(ctx, cfg, newUpgradeDeps(), os.Stdout)

@@ -173,6 +173,7 @@ func newHarness() *harness {
 		releases: h.src,
 		player:   func(string) string { return "" },
 		binary:   "/home/user/.local/bin/cliamp-rpcd",
+		goos:     "linux",
 	}
 	return h
 }
@@ -555,6 +556,87 @@ func TestUpdateRefusesBeforeAskingWhenAToolIsMissing(t *testing.T) {
 				t.Fatalf("output does not name %s:\n%s", missing, h.out.String())
 			}
 		})
+	}
+}
+
+// The Windows installer is a PowerShell script, so the command is PowerShell with
+// a per-process execution-policy bypass rather than sh. The tag and directory use
+// the flag style install.ps1 parses, and the script is still run from an empty
+// temporary directory so its download branch is the one that runs.
+func TestUpdateRunsTheWindowsInstallerWithPowerShell(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.deps.goos = "windows"
+	h.src.latest = newRelease
+
+	if code := h.upgrade(config.Config{ShowUpgrade: true}); code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	want := "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+		filepath.Join(h.run.dirs()[0], "install.ps1") +
+		" -Version " + newRelease + " -BinDir /home/user/.local/bin"
+	if got := h.run.commands()[0]; got != want {
+		t.Fatalf("installer command = %q, want %q", got, want)
+	}
+}
+
+// PowerShell 7 is an acceptable host when Windows PowerShell is absent, and its
+// own name is what the update invokes.
+func TestUpdateFallsBackToPowerShellSeven(t *testing.T) {
+	newRelease := "v" + newerLine(t)
+	h := newHarness()
+	h.deps.goos = "windows"
+	h.src.latest = newRelease
+	h.deps.lookPath = func(name string) (string, error) {
+		if name == "powershell" {
+			return "", errors.New("executable file not found in $PATH")
+		}
+		return "/usr/bin/" + name, nil
+	}
+
+	if code := h.upgrade(config.Config{ShowUpgrade: true}); code != 0 {
+		t.Fatalf("exit code = %d, want 0:\n%s", code, h.out.String())
+	}
+	if got := h.run.commands()[0]; !strings.HasPrefix(got, "pwsh ") {
+		t.Fatalf("installer command = %q, want pwsh", got)
+	}
+}
+
+// A Windows run without either PowerShell name is refused before the release is
+// asked for, so the sentence names the one thing the user has to install.
+func TestUpdateRefusesWithoutPowerShell(t *testing.T) {
+	h := newHarness()
+	h.deps.goos = "windows"
+	h.deps.lookPath = lookPathWithout("powershell", "pwsh")
+
+	code := h.upgrade(config.Config{ShowUpgrade: true})
+
+	if code == 0 {
+		t.Fatalf("exit code = 0 without PowerShell:\n%s", h.out.String())
+	}
+	if len(h.src.asked) != 0 || h.run.count() != 0 {
+		t.Fatalf("a missing PowerShell still reached %v and ran %v", h.src.asked, h.run.commands())
+	}
+	if !strings.Contains(h.out.String(), "required command not found: powershell") {
+		t.Fatalf("output does not name PowerShell:\n%s", h.out.String())
+	}
+}
+
+// The Windows tool list is the PowerShell host and gh, not the Unix commands the
+// shell installer needs, so a Windows machine is not refused for lacking tar or
+// sha256sum.
+func TestUpdateChecksOnlyTheWindowsTools(t *testing.T) {
+	h := newHarness()
+	h.deps.goos = "windows"
+	h.deps.lookPath = lookPathWithout("gh")
+
+	code := h.upgrade(config.Config{ShowUpgrade: true})
+
+	if code == 0 {
+		t.Fatalf("exit code = 0 without gh:\n%s", h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "required command not found: gh") {
+		t.Fatalf("output does not name gh:\n%s", h.out.String())
 	}
 }
 

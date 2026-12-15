@@ -132,6 +132,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:TMP | Out-Null
           go test ./daemon/internal/platform/... ./daemon/internal/config/... ./daemon/internal/cliamp/... ./daemon/internal/discord/...
 
+      - name: Test the Windows service seam
+        run: go test ./daemon/internal/daemon -run TestServiceRestart
+
+      - name: Test the Windows installer
+        # Registers the real logon task and removes it again, with a stub
+        # Cliamp on PATH, so this exercises the flags, the preflight gate, and
+        # the task commands without a player or a release download.
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./test/install_test.ps1
+
       - name: Vet every package for Windows
         run: go vet ./...
 

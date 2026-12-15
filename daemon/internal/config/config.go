@@ -62,6 +62,11 @@ type Config struct {
 	// installs it. With no tag, one is derived from GitHub instead.
 	ReleaseTag string
 
+	// LogFile is where the daemon appends its log lines. An empty value keeps
+	// stderr, which is right for a terminal and for a service manager that
+	// captures it.
+	LogFile string
+
 	ApplicationID string
 	CliampSocket  string
 	CliampConfig  string
@@ -142,6 +147,7 @@ func Load(args []string) (Config, error) {
 	flags.BoolVar(&cfg.ShowUpgrade, "upgrade", false, "install the newest daemon release, or tag, and restart the service")
 	flags.BoolVar(&cfg.ShowPreflight, "preflight", false, "check whether the installed Cliamp can run this release, and exit")
 	flags.StringVar(&cfg.ApplicationID, "app-id", os.Getenv("CLIAMP_DISCORD_APP_ID"), "Discord application `ID` (or CLIAMP_DISCORD_APP_ID)")
+	flags.StringVar(&cfg.LogFile, "log-file", os.Getenv("CLIAMP_RPC_LOG_FILE"), "append daemon log lines to `path` instead of stderr (or CLIAMP_RPC_LOG_FILE)")
 	flags.StringVar(&cfg.CliampSocket, "socket", socketPath, "Cliamp IPC socket `path`")
 	flags.StringVar(&cfg.CliampConfig, "config", configPath, "Cliamp config file `path` containing Discord RPC credentials")
 	flags.StringVar(&cfg.LargeImage, "large-image", envOr("CLIAMP_DISCORD_LARGE_IMAGE", "cliamp"), "Discord application asset `key`")
