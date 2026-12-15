@@ -103,9 +103,9 @@ func (w *versionWatch) observe(pluginVersion string) string {
 	relation := version.Relate(reported, version.Number)
 	explained := version.Explain(relation, reported, version.Number)
 	switch relation {
-	case version.PluginBehind:
+	case version.PluginBehind, version.Unsupported:
 		return fmt.Sprintf(
-			"discord-rpc %s; these release lines use incompatible transports. Install matching halves with: cliamp plugins remove %s, then cliamp plugins install %s@v%s",
+			"discord-rpc %s. Install a matching plugin with: cliamp plugins remove %s, then cliamp plugins install %s@v%s",
 			explained, pluginName, release.Repository, version.Number,
 		)
 	case version.DaemonBehind:

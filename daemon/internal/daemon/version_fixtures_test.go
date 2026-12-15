@@ -32,6 +32,19 @@ func olderLine(t *testing.T) string {
 	return mustShiftLine(t, version.Number, -1)
 }
 
+// nextMajorLine derives the first release of the next major line. It is the
+// pairing no minor update can reconcile, so it exercises the unsupported case
+// without hardcoding a version that would rot at the next bump.
+func nextMajorLine(t *testing.T) string {
+	t.Helper()
+	fields := strings.SplitN(version.Number, ".", 2)
+	major, err := strconv.Atoi(fields[0])
+	if err != nil {
+		t.Fatalf("%q has a non-numeric major: %v", version.Number, err)
+	}
+	return fmt.Sprintf("%d.0.0", major+1)
+}
+
 // patchAheadLine derives the patch release one step above the daemon's own, as
 // a v-prefixed tag: the nearest release the diagnostic exists to notice, and
 // the one a minor step cannot express.

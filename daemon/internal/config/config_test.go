@@ -257,9 +257,14 @@ func TestConfigHelpUsesDoubleDashOptions(t *testing.T) {
 	}
 
 	help := string(output)
-	for _, option := range []string{"--app-id", "--check", "--config", "--large-image", "--large-text", "--max-age", "--socket", "--transport", "--update", "--version"} {
+	for _, option := range []string{"--app-id", "--check", "--config", "--large-image", "--large-text", "--socket", "--update", "--upgrade", "--version"} {
 		if !strings.Contains(help, option) {
 			t.Errorf("help does not contain %q:\n%s", option, help)
+		}
+	}
+	for _, removed := range []string{"--max-age", "--transport"} {
+		if strings.Contains(help, removed) {
+			t.Errorf("help still offers the removed option %q:\n%s", removed, help)
 		}
 	}
 	if strings.Contains(help, "\n  -app-id") {
@@ -456,9 +461,9 @@ func TestConfigArtworkSettingsPrecedence(t *testing.T) {
 	})
 }
 
-// 2.0 removes the file transport and the state document. 1.x still honors
-// them, so the warning names the keys the user actually wrote and the major
-// that removes them.
+// 2.0 removed the file transport and the state document. The notes name the
+// keys the user actually wrote and the release that stopped reading them, so an
+// upgrade can clean up the file without guessing.
 func TestDeprecationNotesNameLegacySettings(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -487,6 +492,61 @@ func TestDeprecationNotesNameLegacySettings(t *testing.T) {
 	settings := cfg.DeprecatedSettings()
 	if len(settings) != 2 || settings[0] != "transport" || settings[1] != "state_path" {
 		t.Errorf("DeprecatedSettings() = %q, want transport and state_path", settings)
+	}
+}
+
+// 2.0 removes the file transport, so the transport key is read only to report
+// that it is ignored. A value 1.x would have rejected loads without error,
+// because 2.0 has no transport to validate.
+func TestLoadIgnoresLegacyTransportKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_DISCORD_APP_ID", "")
+	t.Setenv("CLIAMP_DISCORD_LASTFM_API_KEY", "")
+	path := filepath.Join(home, "config.toml")
+	data := "[plugins.discord-rpc]\ntransport = \"carrier-pigeon\"\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load() rejected a legacy key: %v", err)
+	}
+	if settings := cfg.DeprecatedSettings(); len(settings) != 1 || settings[0] != "transport" {
+		t.Fatalf("DeprecatedSettings() = %q, want transport", settings)
+	}
+	for _, note := range cfg.DeprecationNotes() {
+		if !strings.Contains(note, "ignored") {
+			t.Errorf("note does not say the key is ignored: %q", note)
+		}
+	}
+}
+
+// The state path is the other key 2.0 removed. It is still read, because a
+// leftover key the daemon silently drops is one the user cannot clean up.
+func TestLoadIgnoresLegacyStatePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_DISCORD_APP_ID", "")
+	t.Setenv("CLIAMP_DISCORD_LASTFM_API_KEY", "")
+	path := filepath.Join(home, "config.toml")
+	data := "[plugins.discord-rpc]\nstate_path = \"/tmp/rpc-state.json\"\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("Load() rejected a legacy key: %v", err)
+	}
+	if settings := cfg.DeprecatedSettings(); len(settings) != 1 || settings[0] != "state_path" {
+		t.Fatalf("DeprecatedSettings() = %q, want state_path", settings)
+	}
+	for _, note := range cfg.DeprecationNotes() {
+		if !strings.Contains(note, "ignored") {
+			t.Errorf("note does not say the key is ignored: %q", note)
+		}
 	}
 }
 

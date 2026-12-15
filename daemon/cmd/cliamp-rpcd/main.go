@@ -1,6 +1,6 @@
 // Command cliamp-rpcd mirrors Cliamp playback into a Discord Rich Presence
-// activity. It is the daemon half of the plugin; the Lua half ships at the
-// repository root.
+// activity. It is the daemon half of the pair; the WebAssembly plugin ships
+// from the plugin directory.
 package main
 
 // This file wires the process together. Configuration is read once at startup,

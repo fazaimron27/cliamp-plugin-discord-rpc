@@ -33,7 +33,6 @@ var lastDiagnosticsWriteMS int64
 // absent, so the file cannot leak what was playing.
 type diagnosticRecord struct {
 	PluginVersion string `json:"plugin_version"`
-	Transport     string `json:"transport"`
 	Status        string `json:"status"`
 	Publishable   bool   `json:"publishable"`
 	LastPublishMS int64  `json:"last_publish_ms"`
@@ -48,29 +47,25 @@ type diagnosticRecord struct {
 type diagnosticsHost interface {
 	Now() (int64, error)
 	Status() (string, error)
-	Transport() (string, error)
 	Snapshot() (snapshot, bool, error)
 	Load() (diagnosticRecord, error)
 	Save(diagnosticRecord) error
 }
 
 // diagnosticsView is one reading of the host, shared by both commands so each
-// host call happens once. A load, transport, or snapshot failure is carried
-// beside the value rather than aborting the report, because the report is what
-// names the failure.
+// host call happens once. A load or snapshot failure is carried beside the
+// value rather than aborting the report, because the report is what names the
+// failure.
 type diagnosticsView struct {
-	record       diagnosticRecord
-	recordErr    error
-	transport    string
-	transportErr error
-	snap         snapshot
-	haveSnap     bool
-	snapErr      error
+	record    diagnosticRecord
+	recordErr error
+	snap      snapshot
+	haveSnap  bool
+	snapErr   error
 }
 
 // command reports whether method is one of this plugin's commands and, when it
-// is, runs it. The Wasm entry point calls this before the transport gate so a
-// misconfigured transport can still be inspected from the status command.
+// is, runs it.
 func command(method string, host diagnosticsHost) (string, bool, error) {
 	switch method {
 	case "command.status":
@@ -87,21 +82,13 @@ func command(method string, host diagnosticsHost) (string, bool, error) {
 func readDiagnostics(host diagnosticsHost) diagnosticsView {
 	view := diagnosticsView{}
 	view.record, view.recordErr = host.Load()
-	view.transport, view.transportErr = host.Transport()
 	view.snap, view.haveSnap, view.snapErr = host.Snapshot()
 	return view
 }
 
 // publishable reports whether the plugin would publish a snapshot right now,
-// and why not when it would not. The transport check comes first because the
-// WebAssembly plugin refuses to publish on any other transport.
+// and why not when it would not.
 func (v diagnosticsView) publishable() (bool, string) {
-	if v.transportErr != nil {
-		return false, "read transport: " + v.transportErr.Error()
-	}
-	if v.transport != defaultTransport {
-		return false, fmt.Sprintf("transport %q is not supported", v.transport)
-	}
 	if v.snapErr != nil {
 		return false, "read player state: " + v.snapErr.Error()
 	}
@@ -111,16 +98,14 @@ func (v diagnosticsView) publishable() (bool, string) {
 	return true, ""
 }
 
-// runStatus renders the status command's short table: the release, the
-// transport in use, the current status, whether a snapshot is publishable, and
-// the last publish outcome. The live reading wins over the stored one, which
+// runStatus renders the status command's short table: the release, the current
+// status, whether a snapshot is publishable, and the last publish outcome. The live reading wins over the stored one, which
 // stands in only when the live reading has nothing to say.
 func runStatus(host diagnosticsHost) (string, error) {
 	view := readDiagnostics(host)
 	ok, reason := view.publishable()
 	rows := [][2]string{
 		{"plugin", pluginVersion},
-		{"transport", view.transportValue()},
 		{"status", view.statusValue()},
 		{"publishable", yesNo(ok, reason)},
 		{"last publish", timeValue(view.record.LastPublishMS)},
@@ -136,17 +121,15 @@ func runStatus(host diagnosticsHost) (string, error) {
 func runCheck(host diagnosticsHost) (string, error) {
 	view := readDiagnostics(host)
 	ok, reason := view.publishable()
-	transportOK := view.transportErr == nil && view.transport == defaultTransport
 	statusOK := view.snapErr == nil && view.haveSnap && view.snap.Status != ""
 	errorOK := view.recordErr == nil && view.record.LastError == ""
-	allOK := transportOK && statusOK && ok && errorOK
+	allOK := statusOK && ok && errorOK
 	result := "attention"
 	if allOK {
 		result = "ok"
 	}
 
 	rows := [][2]string{
-		{"transport", verdict(transportOK, view.transportValue())},
 		{"status", verdict(statusOK, view.statusValue())},
 		{"snapshot", verdict(ok, verdictReason(ok, reason, "publishable"))},
 		{"last publish", timeValue(view.record.LastPublishMS)},
@@ -175,9 +158,6 @@ func recordPublishAttempt(host diagnosticsHost, snap snapshot, haveSnap bool, pu
 	next.PluginVersion = pluginVersion
 	next.UpdatedMS = now
 	next.Publishable = haveSnap
-	if transport, transportErr := host.Transport(); transportErr == nil {
-		next.Transport = transport
-	}
 	if haveSnap {
 		next.Status = snap.Status
 	} else if status, statusErr := host.Status(); statusErr == nil {
@@ -205,18 +185,6 @@ func diagnosticsChanged(a, b diagnosticRecord) bool {
 	a.UpdatedMS, a.LastPublishMS = 0, 0
 	b.UpdatedMS, b.LastPublishMS = 0, 0
 	return a != b
-}
-
-// transportValue renders the configured transport, naming the one case the
-// WebAssembly plugin cannot publish on.
-func (v diagnosticsView) transportValue() string {
-	if v.transportErr != nil {
-		return "unavailable (" + v.transportErr.Error() + ")"
-	}
-	if v.transport == defaultTransport {
-		return v.transport
-	}
-	return fmt.Sprintf("%s (not supported by this plugin)", v.transport)
 }
 
 // statusValue prefers the live status, falls back to the last one a publish
@@ -249,7 +217,6 @@ func diagnosticsScreenRows(view diagnosticsView, hidden bool) [][]string {
 		{"presence", presence},
 		{"status", view.statusValue()},
 		{"track", track},
-		{"transport", view.transportValue()},
 		{"publishable", yesNo(ok, reason)},
 		{"last publish", timeValue(view.record.LastPublishMS)},
 		{"last error", view.errorValue()},

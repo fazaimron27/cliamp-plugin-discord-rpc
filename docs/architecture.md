@@ -2,29 +2,21 @@
 
 Cliamp Discord RPC is split into a sandboxed plugin and a native Go daemon. The
 plugin observes playback events and hands playback snapshots to the daemon,
-which owns Discord IPC and optional Last.fm requests. A Cliamp 3 build runs the
-WebAssembly plugin; the released Cliamp 2.x runs the Lua plugin. Cliamp 3 is the
-next major release and is not out yet. Both emit the same snapshot on the same
-retained IPC topic, so nothing downstream knows which one is installed.
+which owns Discord IPC and optional Last.fm requests. The plugin is a
+WebAssembly module that a Cliamp 3 build loads; the daemon is a separate native
+process, because a guest cannot open Discord's socket or make the optional
+network requests itself.
 
-Two transports carry those snapshots. The default is Cliamp's IPC broker, shared
-by both plugin forms. The Lua plugin can also write a state document for Cliamp
-v1 builds, which predate the retained pub/sub API; the daemon treats both
-transports alike, so nothing downstream knows which one is in use.
+One transport carries those snapshots: Cliamp's retained IPC broker. The plugin
+publishes to it and the daemon subscribes over Cliamp's owner-only Unix socket.
 
 ## Data Flow
 
 ```text
 Cliamp 3: discord-rpc.wasm
   -> publish("playback", snapshot, retain = true)
-Cliamp 2: discord-rpc.lua
-  -> p:publish("playback", snapshot, {retain = true})
        -> Cliamp in-memory event broker
        -> ~/.config/cliamp/cliamp.sock subscription
-Cliamp 1: discord-rpc.lua with transport = "file"
-       -> cliamp.fs.write(the snapshot as a document)
-       -> ~/.local/share/cliamp/rpc-state.json
-       -> fsnotify watch on the state directory
   -> cliamp-rpcd
        -> Last.fm track.getInfo (optional)
        -> MusicBrainz recording search
@@ -33,18 +25,9 @@ Cliamp 1: discord-rpc.lua with transport = "file"
 ```
 
 The root-level `discord-rpc.wasm` is the entrypoint a Cliamp 3 build installs
-from this repository; `discord-rpc.lua` remains the Cliamp 2.x entrypoint. Each
-release line resolves the `cliamp-plugin-<name>` install source to the file its
-loader reads. The `ipc` transport requires the retained plugin event pub/sub
-API merged into Cliamp's official `main` branch in
+from this repository. The retained plugin event pub/sub API it publishes to was
+merged into Cliamp's official `main` branch in
 [`f373776d`](https://github.com/bjarneo/cliamp/commit/f373776d).
-
-The `file` transport is the Lua plugin's Cliamp v1 path: it asks nothing of
-Cliamp beyond `cliamp.fs`. It is not a legacy-only code path in the daemon, and
-it is still selected by the same `plugins.discord-rpc.transport` key the daemon
-reads, so one setting moves both halves. The WebAssembly plugin does not
-implement it: a Cliamp 3 build always has the pub/sub API, and the port
-publishes only over IPC.
 
 ## Pub/Sub Contract
 
@@ -58,57 +41,46 @@ impersonate another. Each payload is a complete playback snapshot:
 - `duration` and `position` in whole seconds
 - `stream`
 - `stream_title`, a stream's live metadata such as the current song on a radio
-  station; optional, and the Lua plugin on Cliamp 2.5 cannot report it
+  station; optional
 - `live`, whether the track has no boundary so a progress bar would be a lie;
-  optional, and likewise absent from the Lua plugin
+  optional
 - `path`, used only as private local track identity
 - `album_art_url`, the cover Cliamp holds for the track when it has a public
   one; optional, and published only when its host is allowlisted
 - `plugin_version`, the release that published the snapshot, used only to report
   a mismatched plugin/daemon pairing
 
-The daemon logs a warning once per distinct `plugin_version` whose major.minor
-line differs from its own, then keeps running. The warning names the half that is
-behind and prints the command that updates it, because the two halves are
-installed independently: the plugin from Cliamp's plugin installer, the daemon
-from a release archive or a source build, so either one can be the stale side. A
-patch difference is silent: it cannot change this payload, so there is nothing for
-the user to act on. A plugin old enough to omit the field predates the report and
-is not warned about. The sentence it prints comes from `version.Explain`, which
-the `--check` diagnostic prints too, so the two describe one pairing one way; only
-the running daemon appends the remedy, because only it knows it is running. The
-daemon's own release identity lives in
-`daemon/internal/version`, which the `--version` flag, the startup log, and the
-`User-Agent` Last.fm and MusicBrainz read all use.
+The daemon logs a warning once per distinct `plugin_version` whose release line
+differs from its own, then keeps running. The warning names the half to replace
+and prints the command that does it, because the two halves are installed
+independently: the plugin from Cliamp's plugin installer, the daemon from a
+release archive or a source build, so either one can be the stale side. A patch
+difference is silent: it cannot change this payload, so there is nothing for the
+user to act on. A different major line is not a half to update but a pairing
+that cannot work, so `--check` fails on it where a minor skew only warns. A
+plugin old enough to omit the field predates the report and is not warned
+about. The sentence it prints comes from `version.Explain`, which the `--check`
+diagnostic prints too, so the two describe one pairing one way; only the running
+daemon appends the remedy, because only it knows it is running. The daemon's own
+release identity lives in `daemon/internal/version`, which the `--version` flag,
+the startup log, and the `User-Agent` Last.fm and MusicBrainz read all use.
 
-The daemon negotiates the IPC envelope version. Cliamp 3 serves version 3 and
-removed version 2, while Cliamp 2.x serves version 2. A frame of the wrong
-version is refused with a structured `invalid_version` error rather than guessed
-at, so the daemon sends a version 3 subscription first and retries once in
-version 2 only when the answer carries exactly that code. Every other failure is
-reported as it arrived, because a retry would present a broken server as the
-wrong protocol. While Cliamp 2.5 is the released player and Cliamp 3 is not,
-both versions stay supported.
-
-Version 3 moves the topics under `params` and renames `subscribe` to
-`events.subscribe`, so the daemon sends
+The daemon speaks IPC protocol 3. A server that answers with a structured
+`invalid_version` error is a player this release cannot pair with, so the
+daemon reports the line to install rather than retrying in an older protocol.
+Every other failure is reported as it arrived. Version 3 moves the topics under
+`params` and renames `subscribe` to `events.subscribe`, so the daemon sends
 `{"version":3,"id":...,"method":"events.subscribe","params":{"topics":[...]}}`.
-Version 2 keeps the topics at the top level as
-`{"version":2,"id":...,"method":"subscribe","topics":[...]}`. Both replies are
-validated against the version that was negotiated, along with the reply ID and
-the error object. See Cliamp's `docs/upgrading-ipc-v3.md`.
-
-The `file` transport serves a Cliamp too old for either protocol, which is why
-it asks nothing of Cliamp beyond `cliamp.fs`.
+Replies are validated against the version, the reply ID, and the error object.
+See Cliamp's `docs/upgrading-ipc-v3.md`.
 
 The event is retained in Cliamp memory. A daemon that starts after playback has
 begun receives the newest snapshot immediately. Retention is process-local and
 is never written to disk.
 
-Cliamp assigns a process-local event sequence and timestamp. Version 2 publishes
-it as `time`, in **Unix seconds**, while version 3 publishes `time_ms`, in
-**Unix milliseconds**. The daemon converts both to the seconds its timeline
-uses. The unit matters because the daemon derives Discord's timeline from the
+Cliamp assigns a process-local event sequence and timestamp, published as
+`time_ms` in **Unix milliseconds**. The daemon converts it to the seconds its
+timeline uses. The unit matters because the daemon derives Discord's timeline from the
 event timestamp and the playback position: a millisecond count read as seconds
 would put the observation some 56,000 years ahead of the clock and re-anchor the
 progress bar on every snapshot, which is indistinguishable from the
@@ -119,9 +91,8 @@ jump creates a new anchor.
 ## WebAssembly Plugin
 
 `plugin/` is a Go 1.26 WASI reactor built with Cliamp's ABI 1 SDK. It subscribes
-to the same five events the Lua plugin does — `app.start`, `track.change`,
-`playback.state`, `player.seek`, and `app.quit` — and produces the same document
-`State` accepts. A field an event carries wins; a field it omits is read from
+to five events — `app.start`, `track.change`, `playback.state`, `player.seek`,
+and `app.quit` — and produces the document `State` accepts. A field an event carries wins; a field it omits is read from
 `player.get` or `track.get`, once per snapshot. A snapshot without a status is
 withheld and logged, because a retained publish would replace the last good
 document with one the daemon refuses.
@@ -140,64 +111,14 @@ Keeping `discord-rpc` as the ID preserves the existing `[plugins.discord-rpc]`
 section and plugin data store across the upgrade.
 
 Two commands, `status` and `check`, report from inside Cliamp. They share one
-host reading and print the release, the transport, the current status, whether a
-snapshot is publishable, the last successful publish, and the last error; `check`
+host reading and print the release, the current status, whether a snapshot is
+publishable, the last successful publish, and the last error; `check`
 marks each line and ends in a verdict. Every publish attempt folds into one
 record under the `diagnostics` store key. The record is identity-free by
 construction — no title, artist, album, or path — and is written when the verdict
 changes or once a minute, because `playback.state` arrives every second and the
 host replaces the store file atomically on each write. A store write failure is
 logged and never replaces the publish result.
-
-The WebAssembly plugin implements only IPC, so the `file` transport has no
-counterpart there. If `config.toml` still names `transport = "file"`, the guest
-logs an error and publishes nothing rather than leave the daemon waiting on a
-document. Cliamp 3 users remove that v1-era key and take the IPC default.
-
-## State File Contract
-
-The `file` transport is the Lua plugin's Cliamp v1 path. It writes one JSON
-document at `~/.local/share/cliamp/rpc-state.json`
-(`plugins.discord-rpc.state_path` overrides the path). It carries the same
-playback snapshot the pub/sub payload does, with two additions and one rule:
-
-- `updated_at` is the snapshot's change time, and it moves only when the
-  playback fields do. It becomes the snapshot's observation time, which is what
-  the timeline is derived from, so a document whose change time moved while the
-  position stood still would re-anchor Discord's progress bar on a track that
-  had not moved. It is Unix seconds, the same unit as the pub/sub event
-  timestamp, because both land in the same observation time: the two transports
-  are interchangeable only while their clocks agree on that.
-- `heartbeat` is refreshed on a 15-second timer whether or not anything changed.
-  The daemon never reads it as playback state. It is the liveness signal the
-  subscription connection gives the `ipc` transport, standing in for a signal a
-  file cannot carry: a document whose heartbeat is older than
-  `--max-age` (45 s by default, two missed beats) is not evidence that Cliamp is
-  running.
-- `v` declares the document's schema, currently 1. A document declaring another
-  schema is refused rather than read loosely, because a version this daemon has
-  not been taught may mean something different by the same field names. The
-  refusal is silent in the run loop and visible in `--check`, which reads the
-  document and reports why it could not be used.
-
-The daemon watches the document's directory rather than the document, because
-the plugin writes with a plain write that replaces the file: a watch on the file
-would be watching an inode the next write leaves behind. Reads are debounced
-until the writes stop, and a read that fails or lands mid-write is ignored
-rather than treated as evidence about the track, since the next write heals it.
-
-Unlike the subscription, the watch has no close event to play the part of
-Cliamp quitting, so a state change is delivered instead: a document that is
-removed, or one whose heartbeat ages out, becomes a `stopped` snapshot. The
-channel stays open for the daemon's lifetime, because a closed channel means
-"reconnect" to the run loop and there is nothing to reconnect. This is the same
-route a `stopped` payload takes over IPC: the activity is cleared.
-
-The `file` transport therefore also reads the documents release v1.4.0 wrote:
-same field names, same schema, same default path, so an install that still has
-one keeps working across the upgrade. Documents from that line carry no
-`plugin_version`, so the version warning stays silent for them, exactly as it
-does for an `ipc` snapshot from a plugin that predates the report.
 
 ## Repository Layout
 
@@ -215,7 +136,6 @@ cliamp-plugin-discord-rpc/
 │       ├── playback/
 │       ├── presence/
 │       ├── release/
-│       ├── statewatch/
 │       ├── style/
 │       ├── tracklink/
 │       └── version/
@@ -228,7 +148,6 @@ cliamp-plugin-discord-rpc/
 │   ├── snapshot.go
 │   ├── snapshot_test.go
 │   └── sdk/
-├── discord-rpc.lua
 ├── discord-rpc.wasm
 ├── install.sh
 ├── uninstall.sh
@@ -245,14 +164,11 @@ cliamp-plugin-discord-rpc/
   go. That is what lets a test hold a component's output without swapping the
   process-wide log writer and racing every other test in the binary.
 - `daemon/internal/config` loads flags, environment overrides, and
-  `[plugins.discord-rpc]` from Cliamp's TOML config. The transport is the one
-  setting that belongs to both halves at once, so this package records where its
-  value came from and can say when a flag or environment override has the plugin
-  reading a different one. `--transport` and `CLIAMP_DISCORD_TRANSPORT` are the
-  two overrides that can do it; they exist for troubleshooting rather than
-  configuration, and a daemon running under one warns at startup.
+  `[plugins.discord-rpc]` from Cliamp's TOML config. The removed `transport` and
+  `state_path` keys are still read, but only so the daemon can say they are
+  ignored; no flag or environment variable selects a transport.
 - `daemon/internal/version` holds the daemon's release identity: the version
-  constant the Lua manifest, the release tag and the bundled installer all
+  constant the plugin manifest, the release tag and the bundled installer all
   restate, the user agent every request from this program carries, and the two
   orderings over a release line — the handshake's, which ignores the patch because
   a patch cannot change the pub/sub payload, and the release check's, which does
@@ -262,10 +178,6 @@ cliamp-plugin-discord-rpc/
   Cliamp's owner-only Unix socket. It also issues a `state.get` request over a
   short-lived connection of its own when a snapshot carries no cover, for plugins
   that predate `album_art_url`.
-- `daemon/internal/statewatch` reads and watches the state document. It presents
-  the same interface as the subscription — a channel of playback snapshots — so
-  the run loop does not branch on the transport, and it owns the document's
-  liveness rules.
 - `daemon/internal/playback` validates snapshots and derives private identity
   and public presence keys.
 - `daemon/internal/presence` builds typed Discord Listening activities.
@@ -286,8 +198,8 @@ cliamp-plugin-discord-rpc/
 - `daemon/internal/daemon` coordinates subscriptions, artwork, timelines,
   reconnects, refreshes, activity clearing, and the check for a newer release,
   which runs beside the loop rather than in it so a slow GitHub cannot delay a
-  presence update. It also owns the `--check` diagnostic, which probes the same
-  transports in isolation and reports them without starting the run loop, and the
+  presence update. It also owns the `--check` diagnostic, which probes the
+  subscription in isolation and reports it without starting the run loop, and the
   `--upgrade` and `--update` commands, which install a release by running that
   release's own installer rather than by carrying one of its own. `--update`
   drives the plugin half through the Cliamp that owns the socket rather than
@@ -322,12 +234,6 @@ A subscription disconnect clears activity immediately. This handles clean and
 unclean Cliamp exits without heartbeat expiry. The daemon reconnects with
 bounded backoff and receives retained state when Cliamp is available again.
 
-The state file has no connection to close, so its equivalent is a retraction on
-the same channel: a removed document, or one whose heartbeat has aged out,
-arrives as a `stopped` snapshot and clears activity the same way. A Cliamp that
-crashes mid-track leaves its last document behind, and the heartbeat window is
-what stops that document from holding the card indefinitely.
-
 ## Artwork
 
 The image is chosen by precedence, and the requests that feed it are made in
@@ -338,7 +244,7 @@ playback path: a YouTube video's id names a thumbnail on a host that publishes
 one, so the image arrives with no request at all. Next is the cover the player
 holds: the snapshot's `album_art_url` costs nothing beyond the snapshot the
 daemon has read, and only a snapshot without one asks `state.get`. A plugin that
-omits the field — Cliamp 2.5's Lua plugin, or an older build — takes that path.
+omits the field takes that path.
 A SoundCloud track then gets its own cover from the page's public oEmbed
 document, which is exact and needs no key; it is asked after the player so a
 snapshot cover costs nothing, and before MusicBrainz because the provider's art
@@ -557,7 +463,7 @@ A frame the daemon cannot decode, and a snapshot it rejects as invalid, are each
 logged and dropped. A rejected snapshot is never republished, so Discord keeps
 showing the last good activity, and the log line is the only account of why
 presence stopped moving. Each discard names its own reason, because the two have
-different causes: an undecodable frame means the transport is broken, while a
+different causes: an undecodable frame means the connection is broken, while a
 rejected snapshot means a complete frame carried values the daemon will not
 accept.
 
@@ -574,28 +480,13 @@ to see, and that choice is the whole rule:
 - the **package itself** (`playback`) is for a test whose subject has no public
   surface at all, such as a value the API deliberately does not report.
 
-The plugins are half the shipped surface. The Lua half is enforced by running
-the real `discord-rpc.lua` against a stub of Cliamp's plugin API and holding
-what it publishes to `playback.State`. The harness is
-`daemon/internal/playback/testdata/lua`, driven by
-`daemon/internal/playback/lua_contract_test.go`, which asserts that the published
-keys are exactly the ones the daemon accepts, that nothing the daemon would
-reject is published, and that a scenario publishing nothing is caught rather
-than passing vacuously. A field renamed on either side of the Lua/Go boundary
-fails there.
+The plugin is half the shipped surface. It is a nested Go module, so the
+daemon's `./...` does not reach it. `plugin/snapshot_test.go` holds the key set
+the daemon accepts, the event-versus-player precedence, and the withhold rules
+against `buildSnapshot`, which has no host calls. A daemon test reads the
+committed `discord-rpc.wasm` and its embedded `cliamp` custom section, so the
+artifact cannot drift from `plugin.json` without failing the suite. The guest
+itself is compiled by CI with `GOOS=wasip1`, which catches an ABI or SDK import
+break without installing Cliamp.
 
-The WebAssembly half is a nested Go module, so the daemon's `./...` does not
-reach it. `plugin/snapshot_test.go` holds the same key set, the event-versus-
-player precedence, and the withhold rules against `buildSnapshot`, which has no
-host calls. A daemon test reads the committed `discord-rpc.wasm` and its
-embedded `cliamp` custom section, so the artifact cannot drift from
-`plugin.json` without failing the suite. The guest itself is compiled by CI with
-`GOOS=wasip1`, which catches an ABI or SDK import break without installing
-Cliamp.
-
-The Lua tests need `luajit` and skip without it, so a local `go test ./...` can
-pass with them unrun. CI installs `luajit` and sets `CLIAMP_REQUIRE_LUA`, which
-turns that skip into a failure, so the suite cannot pass by skipping there.
-`luacheck` lints the shipped Lua plugin in the same job, configured by
-`.luacheckrc`. The WebAssembly module is tested in its own step:
-`cd plugin && go test ./...`.
+The WebAssembly module is tested in its own step: `cd plugin && go test ./...`.

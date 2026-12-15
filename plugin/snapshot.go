@@ -13,10 +13,6 @@ import (
 // match the version in plugin.json and the daemon's release line.
 const pluginVersion = "1.18.0"
 
-// defaultTransport is the transport the daemon also assumes when config.toml
-// names none. The WebAssembly plugin only implements it.
-const defaultTransport = "ipc"
-
 // snapshot is the complete playback document the daemon accepts. Every field
 // is always present, because an event carries only what changed and the daemon
 // reads each snapshot on its own.

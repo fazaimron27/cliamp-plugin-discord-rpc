@@ -93,10 +93,9 @@ payload schema is the case this repository hits.
 
 **A grouped `const` or `var` block is documented once for the block, or once per
 spec.** Both forms are in the tree and both are accepted, which is the point:
-`config.go` documents a transport block with one comment above it, and
-`statewatch.go` comments each spec inside its block and leaves the block itself
-bare. A block comment speaks for every name under it, so it is not read as any
-one name's opening words.
+some files document a block with one comment above it, and others comment each
+spec inside the block and leave the block itself bare. A block comment speaks
+for every name under it, so it is not read as any one name's opening words.
 
 **Comment prose fits 80 columns**, counted from the marker rather than from the
 line's start, so an indented comment is held to the same width as a top-level
