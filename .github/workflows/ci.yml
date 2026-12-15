@@ -74,6 +74,27 @@ jobs:
       - name: Build daemon
         run: go build ./daemon/cmd/cliamp-rpcd
 
+      - name: Cross-build for Windows
+        # The Windows runtime is still landing, but every package outside the
+        # transport seam has to keep compiling there, so a break fails here
+        # rather than on the Windows machine that can actually run it.
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          go build -o /tmp/cliamp-rpcd-windows.exe ./daemon/cmd/cliamp-rpcd
+          go vet ./...
+
+      - name: Cross-build for macOS
+        # Same guard for macOS: compile and vet prove the build tags cover the
+        # platform, while the peer-credential and launchd work remains ahead.
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          go build -o /tmp/cliamp-rpcd-darwin ./daemon/cmd/cliamp-rpcd
+          go vet ./...
+
       - name: Test the installer
         # Stubs cliamp and systemctl, so this exercises the flags and the
         # preflight gate without a player or a service manager on the runner.
