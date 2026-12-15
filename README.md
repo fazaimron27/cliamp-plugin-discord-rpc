@@ -18,8 +18,10 @@ update command.
 
 This README covers using the plugin: install, run, configure, troubleshoot.
 Building and internals live under [`docs/`](docs/) —
-[Building from source](docs/building.md), [Architecture](docs/architecture.md),
-and [Releasing](docs/releasing.md) for maintainers.
+[Building from source](docs/building.md),
+[Installing on Windows](docs/installing-windows.md),
+[Architecture](docs/architecture.md), and
+[Releasing](docs/releasing.md) for maintainers.
 
 ---
 
@@ -59,10 +61,15 @@ and [Releasing](docs/releasing.md) for maintainers.
 - The Discord desktop client, signed in. Discord in a web browser does not
   expose the local IPC socket Rich Presence uses.
 - `curl`, `gh`, `sha256sum`, `tar`, and `systemctl` when installing from a
-  release.
+  release on Linux.
 
 The daemon and Discord must run in the same desktop user session. The supplied
 service is a systemd *user* service and needs no root access.
+
+Windows uses the same plugin and installer flags but a different service model:
+a per-user logon Scheduled Task instead of a systemd unit. See
+[Installing on Windows](docs/installing-windows.md) for the zip, `install.ps1`,
+and the task commands.
 
 No Discord Developer Portal registration and no Last.fm API key are required.
 The community-maintained Cliamp Discord application is used by default, with its
@@ -75,7 +82,9 @@ key adds exact pages and its own images.
 ## Install
 
 One command installs the daemon and its systemd user unit, and can install the
-plugin and start the service in the same run. Go is not required.
+plugin and start the service in the same run. Go is not required. On Windows,
+download the zip and run `install.ps1` instead; see
+[Installing on Windows](docs/installing-windows.md).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.0.0/install.sh | sh

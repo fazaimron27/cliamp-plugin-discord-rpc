@@ -1,7 +1,8 @@
 # The gate every change passes: it runs the Go suite, tests and builds the
-# WebAssembly plugin, lints the shell scripts, and builds the daemon. A failure
-# here is what blocks a pull request, since this job's name is the required
-# status check on main.
+# WebAssembly plugin, lints the shell scripts, builds the daemon, and installs
+# the Windows release archive on a Windows runner. A failure here is what blocks
+# a pull request, since the validate job's name is the required status check on
+# main.
 #
 # The comments below are attached to the steps they explain, which is where a
 # reader looks for them; the width bound and the sentence rules still apply.
@@ -60,10 +61,12 @@ jobs:
       - name: Install lint tooling
         run: |
           sudo apt-get update
-          sudo apt-get install --yes build-essential shellcheck
+          sudo apt-get install --yes build-essential shellcheck zip
 
       - name: Check shell scripts
-        run: shellcheck -s sh install.sh uninstall.sh test/install_test.sh
+        run: |
+          shellcheck -s sh install.sh uninstall.sh test/install_test.sh \
+            test/build_windows_archive.sh
 
       - name: Run tests
         run: go test -race ./...
@@ -99,6 +102,21 @@ jobs:
         # Stubs cliamp and systemctl, so this exercises the flags and the
         # preflight gate without a player or a service manager on the runner.
         run: sh test/install_test.sh
+
+      - name: Build the Windows release archive
+        # The Windows archive job installs from this file, and the release
+        # workflow publishes it, so the packaging and the installer's
+        # beside-the-archive branch are tested before a tag exists.
+        run: |
+          version=$(grep -oP '(?<=^const Number = ")[^"]+' daemon/internal/version/version.go)
+          sh test/build_windows_archive.sh "v${version}" /tmp/windows-archive
+
+      - name: Upload the Windows release archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-archive
+          path: /tmp/windows-archive/*.zip
+          if-no-files-found: error
 
   windows:
     name: Windows runtime
@@ -147,3 +165,29 @@ jobs:
 
       - name: Build the daemon
         run: go build -o "$env:RUNNER_TEMP\cliamp-rpcd.exe" ./daemon/cmd/cliamp-rpcd
+
+  windows-archive:
+    name: Windows archive
+    needs: validate
+    # Installs the exact zip the release workflow publishes, built by the same
+    # script, so the beside-the-archive path is tested before a tag exists.
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
+
+      - name: Download the Windows release archive
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-archive
+          path: dist
+
+      - name: Install from the archive
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem -LiteralPath dist -Filter '*_windows_amd64.zip')
+          if ($archives.Count -ne 1) {
+            throw "the artifact has $($archives.Count) Windows zips, want one"
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File ./test/archive_test.ps1 -Archive $archives[0].FullName

@@ -91,6 +91,11 @@ func lineAt(source string, offset int) string {
 // `uses: actions/checkout@<sha> # v5.0.0` names another project's release, so
 // bumping an action has nothing to do with version.Number — and no other
 // version-shaped string belongs in the file.
+//
+// The Windows archive is guarded the same way. CI and the release build that zip
+// with one script and install it with one test, so a release that staged its
+// own copy, or a CI job that tested a differently shaped zip, fails here rather
+// than shipping a file nothing exercised.
 func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 	number := version.Number
 
@@ -155,7 +160,7 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 		allowed := map[string]bool{
 			"v" + number: true,
 		}
-		for _, name := range []string{"README.md", "docs/building.md"} {
+		for _, name := range []string{"README.md", "docs/building.md", "docs/installing-windows.md"} {
 			source := repoFile(t, name)
 
 			for _, loc := range regexp.MustCompile(`v[0-9]+\.[0-9]+\.[0-9]+`).FindAllStringIndex(source, -1) {
@@ -202,6 +207,22 @@ func TestReleasePinsAgreeWithVersionConstant(t *testing.T) {
 						index+1, found)
 				}
 			}
+		}
+	})
+
+	t.Run("windows archive", func(t *testing.T) {
+		for _, workflow := range []string{".github/workflows/ci.yml", ".github/workflows/release.yml"} {
+			source := repoFile(t, workflow)
+			for _, script := range []string{"test/build_windows_archive.sh", "test/archive_test.ps1"} {
+				if !strings.Contains(source, script) {
+					t.Errorf("%s does not use %s", workflow, script)
+				}
+			}
+		}
+		source := repoFile(t, ".github/workflows/release.yml")
+		publish := strings.Index(source, "gh release create")
+		if publish < 0 || !strings.Contains(source[publish:], "dist/*.zip") {
+			t.Error("release.yml does not publish the Windows zip")
 		}
 	})
 }

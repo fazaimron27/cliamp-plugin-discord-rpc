@@ -51,7 +51,7 @@ where scope is drawn; deleting it says you looked and found nothing.
 ## Notes
 
 - [ ] No version-shaped string added to README.md, docs/building.md or
-      docs/comments.md — the release-pin guard scans those by name
+      docs/installing-windows.md — the release-pin guard scans those by name
 - [ ] Added prose is within the 80-column bound in docs/comments.md
 - [ ] If this touches a release pin, every pin moved together — see
       `docs/releasing.md`
