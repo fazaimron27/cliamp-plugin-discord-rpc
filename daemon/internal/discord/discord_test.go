@@ -1,16 +1,17 @@
+//go:build !windows
+
 package discord_test
 
-// This file exercises the Discord IPC client against a socket a test stands up
-// in place of Discord: it answers the handshake and the activity frames the
+// This file exercises the Discord IPC client against a Unix socket a test stands
+// up in place of Discord: it answers the handshake and the activity frames the
 // client sends, so both the successful path and the connect-failure path can be
-// tested without a running Discord.
+// tested without a running Discord. The named-pipe half lives in
+// discord_windows_test.go.
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"path/filepath"
 	"strings"
@@ -36,48 +37,7 @@ func TestDiscordClientHandshakeAndActivity(t *testing.T) {
 	}
 	defer listener.Close()
 
-	done := make(chan error, 1)
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			done <- err
-			return
-		}
-		defer conn.Close()
-		opcode, payload, err := readTestFrame(conn)
-		if err != nil || opcode != 0 {
-			done <- err
-			return
-		}
-		var handshake map[string]any
-		if err := json.Unmarshal(payload, &handshake); err != nil || handshake["client_id"] != "123" {
-			done <- err
-			return
-		}
-		if err := writeTestFrame(conn, 1, map[string]any{"evt": "READY"}); err != nil {
-			done <- err
-			return
-		}
-		opcode, payload, err = readTestFrame(conn)
-		if err != nil || opcode != 1 {
-			done <- err
-			return
-		}
-		var request struct {
-			Nonce string `json:"nonce"`
-			Args  struct {
-				Activity struct {
-					Details string `json:"details"`
-				} `json:"activity"`
-			} `json:"args"`
-		}
-		if err := json.Unmarshal(payload, &request); err != nil || request.Args.Activity.Details != "Track" {
-			done <- err
-			return
-		}
-		done <- writeTestFrame(conn, 1, map[string]any{"nonce": request.Nonce})
-	}()
-
+	done := serveDiscordHandshake(listener)
 	client := discord.NewClient("123", diag.Discard())
 	if err := client.Connect(context.Background()); err != nil {
 		t.Fatal(err)
@@ -203,29 +163,4 @@ func TestDiscordConnectNamesTheSocketThatRefusedIt(t *testing.T) {
 	if !strings.Contains(err.Error(), socket) {
 		t.Fatalf("error does not name the socket that refused us: %v", err)
 	}
-}
-
-func readTestFrame(conn net.Conn) (uint32, []byte, error) {
-	header := make([]byte, 8)
-	if _, err := io.ReadFull(conn, header); err != nil {
-		return 0, nil, err
-	}
-	payload := make([]byte, binary.LittleEndian.Uint32(header[4:]))
-	_, err := io.ReadFull(conn, payload)
-	return binary.LittleEndian.Uint32(header[:4]), payload, err
-}
-
-func writeTestFrame(conn net.Conn, opcode uint32, value any) error {
-	payload, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	header := make([]byte, 8)
-	binary.LittleEndian.PutUint32(header[:4], opcode)
-	binary.LittleEndian.PutUint32(header[4:], uint32(len(payload)))
-	if _, err := conn.Write(header); err != nil {
-		return err
-	}
-	_, err = conn.Write(payload)
-	return err
 }
