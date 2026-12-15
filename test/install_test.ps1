@@ -385,6 +385,20 @@ func main() {
   }
   Assert-TaskRunning '--start'
 
+  # Task Scheduler refuses a second instance of a task that is already running
+  # (IgnoreNew, SCHED_E_ALREADY_RUNNING), so --enable over a session started by
+  # --start must count the existing instance as started instead of failing.
+  $result = Install-Staged @('--bin-dir', $prefix, '--enable')
+  Assert-Code $result '--enable over a running task'
+  if ($result.Output -notmatch 'Started and enabled the cliamp-rpcd task') {
+    Fail "--enable over a running task did not report it started:`n$($result.Output)"
+  }
+  $task = Get-ScheduledTask -TaskName 'cliamp-rpcd'
+  if (-not $task.Triggers[0].Enabled) {
+    Fail '--enable over a running task did not enable the logon trigger'
+  }
+  Assert-TaskRunning '--enable over a running task'
+
   Remove-TestTask
   $prefix = New-Prefix 'enable'
   $result = Install-Staged @('--bin-dir', $prefix, '--enable')

@@ -167,7 +167,13 @@ function Install-Binary {
 
 function Try-StartTask {
   try {
-    Start-ScheduledTask -TaskName $script:taskName -ErrorAction Stop
+    $task = Get-ScheduledTask -TaskName $script:taskName -ErrorAction Stop
+    # Task Scheduler refuses a second instance with IgnoreNew, so a task that
+    # is already running counts as started rather than as a failure. --enable
+    # over a session started by --start takes this path.
+    if ($task.State -ne 'Running') {
+      Start-ScheduledTask -TaskName $script:taskName -ErrorAction Stop
+    }
     return $true
   } catch {
     Write-Step "Could not start the cliamp-rpcd task: $($_.Exception.Message)"
