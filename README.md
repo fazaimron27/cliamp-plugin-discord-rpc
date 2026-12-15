@@ -9,8 +9,9 @@ process on every install.
 ![Cliamp Discord Rich Presence](https://github.com/user-attachments/assets/f16ed6b7-052d-4bd3-b5a3-cdfc8fb64ff5)
 
 > [!NOTE]
-> This project is currently developed and tested only on Linux. Prebuilt daemon
-> releases are available for `x86_64`/`amd64` and `aarch64`/`arm64`.
+> The daemon is developed and tested on Linux and Windows; macOS is untested.
+> Prebuilt releases cover Linux (`x86_64`/`amd64`, `aarch64`/`arm64`) and
+> Windows (`x86_64`/`amd64`).
 
 Upgrading from 1.x? The [migration guide](docs/migrating-to-2.0.md) is the short
 version: upgrade Cliamp, reinstall the plugin, remove two keys, and use the new
@@ -18,8 +19,10 @@ update command.
 
 This README covers using the plugin: install, run, configure, troubleshoot.
 Building and internals live under [`docs/`](docs/) —
-[Building from source](docs/building.md), [Architecture](docs/architecture.md),
-and [Releasing](docs/releasing.md) for maintainers.
+[Building from source](docs/building.md),
+[Installing on Windows](docs/installing-windows.md),
+[Architecture](docs/architecture.md), and
+[Releasing](docs/releasing.md) for maintainers.
 
 ---
 
@@ -59,10 +62,15 @@ and [Releasing](docs/releasing.md) for maintainers.
 - The Discord desktop client, signed in. Discord in a web browser does not
   expose the local IPC socket Rich Presence uses.
 - `curl`, `gh`, `sha256sum`, `tar`, and `systemctl` when installing from a
-  release.
+  release on Linux.
 
 The daemon and Discord must run in the same desktop user session. The supplied
 service is a systemd *user* service and needs no root access.
+
+Windows uses the same plugin and installer flags but a different service model:
+a per-user logon Scheduled Task instead of a systemd unit. See
+[Installing on Windows](docs/installing-windows.md) for the zip, `install.ps1`,
+and the task commands.
 
 No Discord Developer Portal registration and no Last.fm API key are required.
 The community-maintained Cliamp Discord application is used by default, with its
@@ -75,7 +83,9 @@ key adds exact pages and its own images.
 ## Install
 
 One command installs the daemon and its systemd user unit, and can install the
-plugin and start the service in the same run. Go is not required.
+plugin and start the service in the same run. Go is not required. On Windows,
+download the zip and run `install.ps1` instead; see
+[Installing on Windows](docs/installing-windows.md).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.0.0/install.sh | sh

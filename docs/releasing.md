@@ -194,9 +194,10 @@ Until then, cut a final release or tag nothing.
 
    The tag is annotated, and the workflow runs `gh release create
    --verify-tag`, so moving or force-updating it later is not a repair.
-7. The workflow compares the tag with `Number`, builds both architectures,
-   writes `checksums.txt`, attests the archives, and publishes generated
-   notes.
+7. The workflow compares the tag with `Number`, builds both Linux
+   architectures and the Windows amd64 zip, installs that zip on a Windows
+   runner, writes `checksums.txt`, attests the archives, and publishes
+   generated notes. Publishing waits for the Windows install to pass.
 8. Verify the published release before announcing it: the daemon in the
    archive prints the version, the bundled `discord-rpc.wasm` manifest agrees,
    `sha256sum -c checksums.txt` passes, and `gh attestation verify <archive>
