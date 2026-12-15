@@ -37,6 +37,25 @@ func TestConfigUsesBuiltInApplicationID(t *testing.T) {
 	}
 }
 
+// Load's default socket and config paths come from the same resolution Cliamp
+// uses, so an explicit config directory moves both halves together instead of
+// leaving the daemon on the older HOME path.
+func TestConfigDefaultsFollowCliampConfigDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+
+	cfg, err := config.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "cliamp.sock"); cfg.CliampSocket != want {
+		t.Errorf("socket path = %q, want %q", cfg.CliampSocket, want)
+	}
+	if want := filepath.Join(dir, "config.toml"); cfg.CliampConfig != want {
+		t.Errorf("config path = %q, want %q", cfg.CliampConfig, want)
+	}
+}
+
 // Credentials come from the dedicated [plugins.discord-rpc] section, and an
 // unrelated plugin's section holding a like-named key is not mistaken for it.
 func TestConfigUsesDedicatedPluginSection(t *testing.T) {

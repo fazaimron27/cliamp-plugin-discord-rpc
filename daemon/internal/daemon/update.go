@@ -44,6 +44,7 @@ import (
 	cliampipc "github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/cliamp"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/config"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/diag"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/platform"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/release"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/version"
 )
@@ -635,7 +636,7 @@ func runningPlayer(socketPath string) string {
 	if err != nil || pid <= 0 {
 		return ""
 	}
-	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	exe, err := platform.ProcessExecutable(pid)
 	if err != nil {
 		return ""
 	}

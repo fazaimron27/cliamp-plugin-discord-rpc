@@ -74,7 +74,66 @@ jobs:
       - name: Build daemon
         run: go build ./daemon/cmd/cliamp-rpcd
 
+      - name: Cross-build for Windows
+        # The named-pipe transport and the Win32 process lookup are build-tagged,
+        # so every package has to keep compiling for Windows even when the Linux
+        # job is the one that runs the shell-driven tests.
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          go build -o /tmp/cliamp-rpcd-windows.exe ./daemon/cmd/cliamp-rpcd
+          go vet ./...
+
+      - name: Cross-build for macOS
+        # Same guard for macOS: compile and vet prove the build tags cover the
+        # platform, while the peer-credential and launchd work remains ahead.
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          go build -o /tmp/cliamp-rpcd-darwin ./daemon/cmd/cliamp-rpcd
+          go vet ./...
+
       - name: Test the installer
         # Stubs cliamp and systemctl, so this exercises the flags and the
         # preflight gate without a player or a service manager on the runner.
         run: sh test/install_test.sh
+
+  windows:
+    name: Windows runtime
+    # The named-pipe transport and the Win32 process lookup only exist on
+    # Windows, so this is the job that runs them. The daemon's shell-driven
+    # update tests stay on Linux; this job covers the platform surface plus
+    # every package that compiles on Windows.
+    #
+    # Pinned like the Linux image: windows-latest changes its OS and toolchain
+    # under the workflow without a commit here.
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Test the Windows runtime
+        # TMP is shortened because Windows AF_UNIX paths are capped near 107
+        # bytes and the default runner temp directory is longer than that once
+        # a test name is appended.
+        shell: pwsh
+        run: |
+          $env:TMP = Join-Path $env:RUNNER_TEMP 't'
+          $env:TEMP = $env:TMP
+          New-Item -ItemType Directory -Force -Path $env:TMP | Out-Null
+          go test ./daemon/internal/platform/... ./daemon/internal/config/... ./daemon/internal/cliamp/... ./daemon/internal/discord/...
+
+      - name: Vet every package for Windows
+        run: go vet ./...
+
+      - name: Build the daemon
+        run: go build -o "$env:RUNNER_TEMP\cliamp-rpcd.exe" ./daemon/cmd/cliamp-rpcd

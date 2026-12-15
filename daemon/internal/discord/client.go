@@ -5,7 +5,7 @@ package discord
 // it reached, completes the handshake, and publishes activities over the
 // connection it opened.
 //
-// Connect depends on SocketPaths being ordered. The first candidate is the one
+// Connect depends on targets being ordered. The first candidate is the one
 // Discord would have published, so it is the one named when nothing answers;
 // naming a later one would report a path that was never plausible to begin
 // with.
@@ -18,7 +18,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"time"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/diag"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/presence"
@@ -87,9 +86,8 @@ func (c *Client) Connect(ctx context.Context) error {
 		return nil
 	}
 	var absentErr, refusedErr error
-	dialer := net.Dialer{Timeout: 500 * time.Millisecond}
-	for _, path := range SocketPaths() {
-		conn, err := dialer.DialContext(ctx, "unix", path)
+	for _, target := range targets() {
+		conn, err := dialTarget(ctx, target)
 		if err != nil {
 			if absentErr == nil {
 				absentErr = err
@@ -98,7 +96,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		}
 		if err := verifyPeer(conn); err != nil {
 			if refusedErr == nil {
-				refusedErr = fmt.Errorf("%s: %w", path, err)
+				refusedErr = fmt.Errorf("%s: %w", target, err)
 			}
 			_ = conn.Close()
 			continue
@@ -106,12 +104,12 @@ func (c *Client) Connect(ctx context.Context) error {
 		c.conn = conn
 		if err := c.handshake(); err != nil {
 			if refusedErr == nil {
-				refusedErr = fmt.Errorf("%s: %w", path, err)
+				refusedErr = fmt.Errorf("%s: %w", target, err)
 			}
 			_ = c.Close()
 			continue
 		}
-		c.logger.Printf("connected to Discord at %s", path)
+		c.logger.Printf("connected to Discord at %s", target)
 		return nil
 	}
 	switch {

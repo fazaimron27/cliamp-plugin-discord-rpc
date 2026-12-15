@@ -15,10 +15,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/daemon/internal/platform"
 )
 
 // DefaultApplicationID is the community-maintained Cliamp Discord application,
@@ -120,7 +121,11 @@ func (c Config) ignoresFileTransport() bool {
 // no transport to select, so any value is a leftover to report rather than a
 // setting to refuse.
 func Load(args []string) (Config, error) {
-	home, err := os.UserHomeDir()
+	socketPath, err := platform.DefaultSocketPath()
+	if err != nil {
+		return Config{}, err
+	}
+	configPath, err := platform.DefaultConfigPath()
 	if err != nil {
 		return Config{}, err
 	}
@@ -137,8 +142,8 @@ func Load(args []string) (Config, error) {
 	flags.BoolVar(&cfg.ShowUpgrade, "upgrade", false, "install the newest daemon release, or tag, and restart the service")
 	flags.BoolVar(&cfg.ShowPreflight, "preflight", false, "check whether the installed Cliamp can run this release, and exit")
 	flags.StringVar(&cfg.ApplicationID, "app-id", os.Getenv("CLIAMP_DISCORD_APP_ID"), "Discord application `ID` (or CLIAMP_DISCORD_APP_ID)")
-	flags.StringVar(&cfg.CliampSocket, "socket", filepath.Join(home, ".config", "cliamp", "cliamp.sock"), "Cliamp IPC socket `path`")
-	flags.StringVar(&cfg.CliampConfig, "config", filepath.Join(home, ".config", "cliamp", "config.toml"), "Cliamp config file `path` containing Discord RPC credentials")
+	flags.StringVar(&cfg.CliampSocket, "socket", socketPath, "Cliamp IPC socket `path`")
+	flags.StringVar(&cfg.CliampConfig, "config", configPath, "Cliamp config file `path` containing Discord RPC credentials")
 	flags.StringVar(&cfg.LargeImage, "large-image", envOr("CLIAMP_DISCORD_LARGE_IMAGE", "cliamp"), "Discord application asset `key`")
 	flags.StringVar(&cfg.LargeText, "large-text", envOr("CLIAMP_DISCORD_LARGE_TEXT", "Cliamp"), "large image hover `text`")
 	if err := flags.Parse(args); err != nil {

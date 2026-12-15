@@ -98,13 +98,13 @@ func (s *session) loop(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			s.clear(ctx)
+			s.clear(ctx, false)
 			return nil
 		case <-s.cliampTimer.C:
 			stream, err := s.subscribe(ctx)
 			if err != nil {
 				if ctx.Err() != nil {
-					s.clear(ctx)
+					s.clear(ctx, false)
 					return nil
 				}
 				s.logger.Printf("subscribe to Cliamp events: %v", err)
@@ -119,7 +119,7 @@ func (s *session) loop(ctx context.Context) error {
 			if !ok {
 				s.states = nil
 				s.haveState = false
-				s.clear(ctx)
+				s.clear(ctx, false)
 				reset(s.cliampTimer, s.reconnectDelay)
 				s.reconnectDelay = min(2*s.reconnectDelay, 15*time.Second)
 				s.logger.Printf("Cliamp event stream disconnected; reconnecting")
@@ -134,7 +134,11 @@ func (s *session) loop(ctx context.Context) error {
 			s.artworkInfo = result.info
 			s.reconcile(ctx)
 		case <-s.refreshTimer.C:
-			if s.artworkInfo.Image == "" && s.lastState.IsPlaying() {
+			if !s.haveState || !s.lastState.IsPlaying() {
+				s.clear(ctx, true)
+				continue
+			}
+			if s.artworkInfo.Image == "" {
 				s.requestArtwork(ctx, s.artworkTrack, artworkRequest(s.lastState))
 			}
 			s.reconcile(ctx)
@@ -225,15 +229,24 @@ func (s *session) subscribe(ctx context.Context) (<-chan playback.State, error) 
 // on one would cost a teardown on every pause rather than once per session.
 //
 // A connection lost while the player is quiet is looked for from here too,
-// because nothing else will ask: a paused player publishes no further events,
-// and the clear that follows one stops the refresh timer that would otherwise
-// come round again. So the clear retries the dial itself, which is what lets the
-// loop reach Discord again without waiting for playback to resume. That retry is
-// armed only once the loop has reached Discord at least once — dialing one it
-// has no use for is the cry this loop exists to avoid, and the record of having
+// because nothing else will ask: a paused player publishes no further events.
+// So the clear retries the dial itself, which is what lets the loop reach
+// Discord again without waiting for playback to resume. That retry is armed
+// only once the loop has reached Discord at least once — dialing one it has no
+// use for is the cry this loop exists to avoid, and the record of having
 // reached it is what tells a lost connection from one never opened.
-func (s *session) clear(ctx context.Context) {
-	if s.client.Connected() && s.publishedKey != "clear" {
+//
+// probe is set by the refresh timer, and it is the other half of watching a
+// quiet socket. A clear that already sits on screen would otherwise be skipped
+// and the timer stopped, leaving a connection that died after the pause with
+// nothing to notice it: the next snapshot may be hours away, and Discord will
+// not send anything the daemon is reading. Re-sending the clear the player
+// already asked for is the cheapest write that fails when the socket is gone,
+// and re-arming the timer for as long as a connection is held is what keeps
+// asking. The event-driven calls pass false, so a pause still costs one clear
+// rather than one per snapshot.
+func (s *session) clear(ctx context.Context, probe bool) {
+	if s.client.Connected() && (probe || s.publishedKey != "clear") {
 		if err := s.client.ClearActivity(); err != nil {
 			s.logger.Printf("clear Discord presence: %v", err)
 			var rejected *discord.RejectionError
@@ -249,6 +262,10 @@ func (s *session) clear(ctx context.Context) {
 			reset(s.refreshTimer, time.Second)
 			return
 		}
+	}
+	if s.client.Connected() && s.haveState {
+		reset(s.refreshTimer, s.refresh)
+		return
 	}
 	reset(s.refreshTimer, 0)
 }
@@ -276,7 +293,7 @@ func (s *session) clear(ctx context.Context) {
 // always had.
 func (s *session) reconcile(ctx context.Context) {
 	if !s.haveState || !s.lastState.IsPlaying() {
-		s.clear(ctx)
+		s.clear(ctx, false)
 		return
 	}
 	track := s.lastState.ArtworkKey()
