@@ -25,16 +25,13 @@
 # untouched.
 #
 # The machine architecture is read from the environment variables Windows
-# defines, not from RuntimeInformation.OSArchitecture. Windows PowerShell can
-# resolve that type to the copy PSReadLine loads in an interactive session,
-# which has no OSArchitecture property, so reading it fails with
-# PropertyNotFoundStrict on machines where the two copies collide. The
-# environment variables have no such ambiguity. A 32-bit shell on a 64-bit
-# machine reports x86 there, so the WOW64 variable wins when it is set.
+# defines for this process, which no loaded module can shadow. A 32-bit shell on
+# a 64-bit machine reports x86 there, so the WOW64 variable wins when it is set.
+
+#Requires -Version 7.4
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $repository = 'fazaimron27/cliamp-plugin-discord-rpc'
 $defaultVersion = 'v2.0.0'
@@ -57,6 +54,7 @@ function Show-Usage {
 Usage: install.ps1 [options]
 
 Install the Cliamp Discord RPC daemon and logon Scheduled Task.
+Requires PowerShell 7.4 or later (pwsh).
 
 Options:
   --version VERSION       Release version to install (default: v2.0.0)
@@ -108,8 +106,8 @@ function Resolve-Source {
   New-Item -ItemType Directory -Path $script:tempDir | Out-Null
 
   Write-Step "Downloading $archive..."
-  Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$archive" -OutFile (Join-Path $script:tempDir $archive)
-  Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/checksums.txt" -OutFile (Join-Path $script:tempDir 'checksums.txt')
+  Invoke-WebRequest -Uri "$baseUrl/$archive" -OutFile (Join-Path $script:tempDir $archive)
+  Invoke-WebRequest -Uri "$baseUrl/checksums.txt" -OutFile (Join-Path $script:tempDir 'checksums.txt')
 
   gh attestation verify (Join-Path $script:tempDir $archive) `
     --repo $script:repository `

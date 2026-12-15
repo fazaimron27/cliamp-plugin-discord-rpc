@@ -7,6 +7,8 @@
 # the configuration, the log file, and the playback state belong to the user and
 # are not this script's to remove.
 
+#Requires -Version 7.4
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -20,6 +22,7 @@ function Show-Usage {
 Usage: uninstall.ps1 [options]
 
 Remove the Cliamp Discord RPC daemon and logon Scheduled Task.
+Requires PowerShell 7.4 or later (pwsh).
 
 Options:
   --bin-dir DIRECTORY     Daemon installation directory

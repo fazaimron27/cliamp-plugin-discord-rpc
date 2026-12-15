@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// The restart goes through PowerShell, which is the host the installer already
+// The restart goes through PowerShell 7, which is the host the installer already
 // needs, and reports the task by the name the installer registered.
 func TestServiceRestartRestartsARunningTask(t *testing.T) {
 	h := newHarness()
@@ -21,7 +21,7 @@ func TestServiceRestartRestartsARunningTask(t *testing.T) {
 
 	serviceRestart(context.Background(), h.deps, &h.out)
 
-	if got := h.run.commands(); len(got) != 1 || !strings.HasPrefix(got[0], "powershell -NoProfile -NonInteractive -Command ") {
+	if got := h.run.commands(); len(got) != 1 || !strings.HasPrefix(got[0], "pwsh -NoProfile -NonInteractive -Command ") {
 		t.Fatalf("commands = %v, want one PowerShell restart", got)
 	}
 	if !strings.Contains(h.out.String(), "restarted cliamp-rpcd") {
@@ -42,7 +42,7 @@ func TestServiceRestartLeavesAStoppedTaskAlone(t *testing.T) {
 	}
 }
 
-// A missing PowerShell, a failed command, and an answer the script does not
+// A missing PowerShell 7, a failed command, and an answer the script does not
 // define are all warnings: the release is installed and the user can start the
 // daemon themselves.
 func TestServiceRestartWarnsWhenItCannotRun(t *testing.T) {
@@ -52,7 +52,7 @@ func TestServiceRestartWarnsWhenItCannotRun(t *testing.T) {
 		failAt   int
 		output   []byte
 	}{
-		{"no PowerShell", lookPathWithout("powershell", "pwsh"), 0, nil},
+		{"no PowerShell 7", lookPathWithout("pwsh"), 0, nil},
 		{"PowerShell refused", lookPathWithout(), 1, []byte("access denied\n")},
 		{"unexpected answer", lookPathWithout(), 0, []byte("unknown\n")},
 	}

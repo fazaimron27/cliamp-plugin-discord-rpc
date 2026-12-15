@@ -31,12 +31,12 @@ if ($task.State -eq 'Running') {
 
 // serviceRestart restarts a running task and leaves a stopped one alone.
 //
-// PowerShell is already required to run the Windows installer, so the restart
+// PowerShell 7 is already required to run the Windows installer, so the restart
 // uses the same host rather than a second mechanism. A missing host, a missing
 // task, or a failed stop is a warning: the release is installed either way, and
 // the user can start the daemon themselves.
 func serviceRestart(ctx context.Context, deps upgradeDeps, out io.Writer) {
-	shell, ok := powershellExecutable(deps.lookPath)
+	shell, ok := pwshExecutable(deps.lookPath)
 	if !ok {
 		reportLine(out, "warn", "service", serviceRestartWarning)
 		return

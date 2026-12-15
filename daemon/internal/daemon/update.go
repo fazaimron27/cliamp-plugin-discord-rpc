@@ -101,14 +101,12 @@ func installerTools(goos string) []string {
 	return []string{"sh", "awk", "curl", "gh", "sha256sum", "tar", "uname", "mktemp", "install"}
 }
 
-// powershellExecutable returns the PowerShell to run, preferring the Windows
-// PowerShell every supported Windows has and falling back to PowerShell 7. It
-// reports false when neither is on PATH.
-func powershellExecutable(lookPath func(string) (string, error)) (string, bool) {
-	for _, name := range []string{"powershell", "pwsh"} {
-		if _, err := lookPath(name); err == nil {
-			return name, true
-		}
+// pwshExecutable returns the PowerShell 7 that install.ps1 requires. Windows
+// PowerShell 5.1 is not a substitute: the scripts refuse to start under it, so a
+// 5.1 host is treated as no host at all.
+func pwshExecutable(lookPath func(string) (string, error)) (string, bool) {
+	if _, err := lookPath("pwsh"); err == nil {
+		return "pwsh", true
 	}
 	return "", false
 }
@@ -121,8 +119,8 @@ func powershellExecutable(lookPath func(string) (string, error)) (string, bool) 
 // inside a child process after the update has begun.
 func missingTools(goos string, lookPath func(string) (string, error)) string {
 	if goos == "windows" {
-		if _, ok := powershellExecutable(lookPath); !ok {
-			return "powershell"
+		if _, ok := pwshExecutable(lookPath); !ok {
+			return "pwsh"
 		}
 	}
 	for _, name := range installerTools(goos) {
@@ -136,13 +134,13 @@ func missingTools(goos string, lookPath func(string) (string, error)) string {
 // installerCommand is how the fetched installer is started on each platform.
 //
 // The Unix branch hands the script to sh. The Windows branch has to name
-// PowerShell and pass -ExecutionPolicy Bypass, because a downloaded .ps1 is not
+// PowerShell 7 and pass -ExecutionPolicy Bypass, because a downloaded .ps1 is not
 // allowed to run under the default policy; an enterprise policy that refuses the
 // bypass still fails the install rather than silently skipping it. The tag and
 // directory are spelled in the flag style each script parses.
 func installerCommand(goos, scriptPath, target, binDir string, lookPath func(string) (string, error)) (string, []string, bool) {
 	if goos == "windows" {
-		shell, ok := powershellExecutable(lookPath)
+		shell, ok := pwshExecutable(lookPath)
 		if !ok {
 			return "", nil, false
 		}
@@ -245,7 +243,7 @@ func installRelease(ctx context.Context, target, binDir string, deps upgradeDeps
 	}
 	command, args, ok := installerCommand(deps.goos, path, target, binDir, deps.lookPath)
 	if !ok {
-		reportLine(out, "fail", "daemon", "powershell is not on PATH")
+		reportLine(out, "fail", "daemon", "pwsh is not on PATH")
 		return 1
 	}
 	output, err := deps.runner.Run(ctx, dir, command, args...)

@@ -7,6 +7,8 @@
 # The task itself is registered for real, because the commands that register it
 # are the behavior; each case removes it before the next one starts.
 
+#Requires -Version 7.4
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -60,12 +62,31 @@ function Run-Process {
 
 function Invoke-PowerShellScript {
   param([string]$Script, [string[]]$Arguments)
-  return Run-Process -File 'powershell' -Arguments (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $Arguments)
+  return Run-Process -File 'pwsh' -Arguments (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $Arguments)
 }
 
 function Install-Staged {
   param([string[]]$Arguments)
   return Invoke-PowerShellScript -Script (Join-Path $stage 'install.ps1') -Arguments $Arguments
+}
+
+function Install-StagedWithEnvironment {
+  param([hashtable]$Environment, [string[]]$Arguments)
+  $empty = Join-Path $work 'empty.txt'
+  $outputFile = Join-Path $work 'environment-stdout.txt'
+  $errorFile = Join-Path $work 'environment-stderr.txt'
+  Set-Content -LiteralPath $empty -Value ''
+  $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $stage 'install.ps1')) + $Arguments
+  $process = Start-Process -FilePath 'pwsh' `
+    -ArgumentList $arguments `
+    -Environment $Environment `
+    -RedirectStandardInput $empty `
+    -RedirectStandardOutput $outputFile `
+    -RedirectStandardError $errorFile `
+    -PassThru `
+    -Wait
+  $output = (Get-Content -LiteralPath $outputFile -Raw) + (Get-Content -LiteralPath $errorFile -Raw)
+  return @{ Output = $output; Code = $process.ExitCode }
 }
 
 function Uninstall-Staged {
@@ -80,7 +101,7 @@ function Install-StagedWithEmptyStdin {
   $errorFile = Join-Path $work 'stderr.txt'
   Set-Content -LiteralPath $empty -Value ''
   $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $stage 'install.ps1')) + $Arguments
-  $process = Start-Process -FilePath 'powershell' `
+  $process = Start-Process -FilePath 'pwsh' `
     -ArgumentList $arguments `
     -RedirectStandardInput $empty `
     -RedirectStandardOutput $outputFile `
@@ -200,33 +221,23 @@ func main() {
     Fail "the default install did not print the command it did not run:`n$($result.Output)"
   }
 
-  # The machine architecture comes from the environment variables Windows
-  # defines, because Windows PowerShell can resolve RuntimeInformation to the
-  # incomplete copy PSReadLine loads, where OSArchitecture does not exist.
+  # The machine architecture is read from the process environment, so each case
+  # sets it in the child that runs the installer instead of mutating this
+  # session's variables: IA64 is unknown, bare x86 is a 32-bit machine, and x86
+  # with a WOW64 value is a 32-bit shell on a 64-bit machine.
   Remove-TestTask
-  $savedArchitecture = $env:PROCESSOR_ARCHITECTURE
-  $savedWow = $env:PROCESSOR_ARCHITEW6432
   $prefix = New-Prefix 'architecture'
-  try {
-    $env:PROCESSOR_ARCHITECTURE = 'IA64'
-    $env:PROCESSOR_ARCHITEW6432 = ''
-    $result = Install-Staged @('--bin-dir', $prefix)
-    Assert-Failed $result 'an unsupported machine architecture'
-    if ($result.Output -notmatch 'unsupported architecture: IA64') {
-      Fail "an unsupported machine architecture was not named:`n$($result.Output)"
-    }
-    $env:PROCESSOR_ARCHITECTURE = 'x86'
-    $env:PROCESSOR_ARCHITEW6432 = 'AMD64'
-    $result = Install-Staged @('--bin-dir', $prefix)
-    Assert-Code $result 'a 32-bit PowerShell on a 64-bit machine'
-  } finally {
-    $env:PROCESSOR_ARCHITECTURE = $savedArchitecture
-    $env:PROCESSOR_ARCHITEW6432 = $savedWow
+  $result = Install-StagedWithEnvironment -Environment @{ PROCESSOR_ARCHITECTURE = 'IA64'; PROCESSOR_ARCHITEW6432 = '' } -Arguments @('--bin-dir', $prefix)
+  Assert-Failed $result 'an unsupported machine architecture'
+  if ($result.Output -notmatch 'unsupported architecture: IA64') {
+    Fail "an unsupported machine architecture was not named:`n$($result.Output)"
   }
+  $result = Install-StagedWithEnvironment -Environment @{ PROCESSOR_ARCHITECTURE = 'x86'; PROCESSOR_ARCHITEW6432 = 'AMD64' } -Arguments @('--bin-dir', $prefix)
+  Assert-Code $result 'a 32-bit PowerShell on a 64-bit machine'
 
   Set-Content -LiteralPath $calls -Value ''
   Remove-TestTask
-  $prefix = New-Prefix 'powershell-style'
+  $prefix = New-Prefix 'pwsh-style'
   $result = Install-Staged @('-BinDir', $prefix)
   Assert-Code $result 'the PowerShell-style -BinDir flag'
   if (-not (Test-Path -LiteralPath (Join-Path $prefix 'cliamp-rpcd.exe'))) {
