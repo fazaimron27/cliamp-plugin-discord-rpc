@@ -11,7 +11,7 @@ import (
 
 // pluginVersion is the release this plugin reports to cliamp-rpcd. It must
 // match the version in plugin.json and the daemon's release line.
-const pluginVersion = "2.0.0"
+const pluginVersion = "2.1.0"
 
 // snapshot is the complete playback document the daemon accepts. Every field
 // is always present, because an event carries only what changed and the daemon

@@ -39,7 +39,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repository = 'fazaimron27/cliamp-plugin-discord-rpc'
-$defaultVersion = 'v2.0.0'
+$defaultVersion = 'v2.1.0'
 $defaultBinDir = Join-Path $env:LOCALAPPDATA 'Programs\cliamp-rpc'
 $taskName = 'cliamp-rpcd'
 $scriptDir = $PSScriptRoot
@@ -62,7 +62,7 @@ Install the Cliamp Discord RPC daemon and logon Scheduled Task.
 Requires PowerShell 7.4 or later (pwsh).
 
 Options:
-  --version VERSION       Release version to install (default: v2.0.0)
+  --version VERSION       Release version to install (default: v2.1.0)
   --bin-dir DIRECTORY     Daemon installation directory
                           (default: %LOCALAPPDATA%\Programs\cliamp-rpc)
   --with-plugin           Install the Discord RPC plugin through Cliamp 3

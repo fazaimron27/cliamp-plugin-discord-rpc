@@ -165,7 +165,9 @@ Until then, cut a final release or tag nothing.
    - `plugin/snapshot.go` (`pluginVersion`)
    - `plugin/plugin.json` (`version`)
    - `install.sh`, twice: the default and the `--version` help
-   - `README.md` and `docs/building.md`, in commands and sample output
+   - `install.ps1`, twice: the default and the `--version` help
+   - `README.md`, `docs/building.md`, and `docs/installing-windows.md`, in
+     commands and sample output
    - `discord-rpc.wasm`, rebuilt from `plugin/` so its embedded manifest
      carries the tag
 
@@ -219,8 +221,10 @@ one exception; two earlier releases predate it.
 
 Two later releases are worth keeping as positive examples. 1.13.0 shipped the
 WebAssembly port as a minor, because it added a file and left the payload
-alone. The release that added SoundCloud covers changed the plugin only in its
-pin, which is the shared-number rule working as intended.
+alone. 2.1.0 added Windows support the same way: a new archive and installer,
+with the plugin and daemon payload unchanged. The release that added SoundCloud
+covers changed the plugin only in its pin, which is the shared-number rule
+working as intended.
 
 The table records the deviations; it does not schedule a retag. A rule that
 cannot explain its own history is a rule someone will argue with, and one that
@@ -247,11 +251,11 @@ and `feat(scope)!: ...` for a major. The release PR is
 ## What is enforced
 
 `TestReleasePinsAgreeWithVersionConstant` reads every pin and fails when one
-disagrees with `version.Number`. It also scans `README.md` and
-`docs/building.md` for any version-shaped string, rejects one that is not the
-current release, and compares the README's quoted diagnostic line with what
-the command prints. The release workflow separately rejects a tag that differs
-from the constant.
+disagrees with `version.Number`. It also scans `README.md`, `docs/building.md`,
+and `docs/installing-windows.md` for any version-shaped string, rejects one
+that is not the current release, and compares the README's quoted diagnostic
+line with what the command prints. The release workflow separately rejects a
+tag that differs from the constant.
 
 What no test can check is whether the chosen number is the right one, and
 whether a removal waited for its major. Those are review.
