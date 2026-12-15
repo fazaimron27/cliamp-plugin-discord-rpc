@@ -1,11 +1,10 @@
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin
 
 package platform
 
 // This file answers the process lookup for platforms without an implementation
-// yet. macOS has the same question to answer through kern.proc.pathname, and
-// that answer arrives with the macOS runtime work; until then the caller's PATH
-// fallback is what runs.
+// yet. The caller's PATH fallback is what runs there; a supported platform gets
+// its own file rather than sharing this one.
 
 import (
 	"fmt"
