@@ -1,5 +1,5 @@
 {
-  "intro": "Show what Cliamp is playing on Discord with Rich Presence.",
+  "intro": "Share what you're listening to on Discord, live from Cliamp.",
   "needs": [
     "Cliamp with plugin local IPC support",
     "The Discord desktop client, signed in"
