@@ -1,19 +1,29 @@
 # Cliamp Discord RPC Plugin
 
-Discord Rich Presence for [Cliamp](https://www.cliamp.stream/). The plugin hands
-playback snapshots to the `cliamp-rpcd` daemon, which forwards them to the local
-Discord desktop client. Cliamp 3 loads the WebAssembly plugin; Cliamp 2.x and
-Cliamp's Lua plugin are no longer supported. The daemon is the same native
-process on every install.
+Discord Rich Presence for [Cliamp](https://www.cliamp.stream/). On a Cliamp
+build with plugin local IPC support, the plugin is a single WebAssembly module
+that talks to the local Discord desktop client through Cliamp's permission-gated
+`ipc:` byte stream and fetches optional artwork through Cliamp's `http` service.
+There is no daemon, user service, or native binary to install: install it with
+`cliamp plugins install` and keep using Cliamp. Cliamp 2.x and Cliamp's Lua
+plugin are no longer supported.
+
+The retained-snapshot path and `cliamp-rpcd` daemon remain as a fallback where a
+Cliamp build accepts the plugin manifest but does not expose or allow the local
+IPC capability at runtime. Older Cliamp builds that reject the `ipc:` permission
+cannot load this plugin manifest; they should stay on the 2.2 release line and
+its daemon-based install.
 
 ![Cliamp Discord Rich Presence](https://github.com/user-attachments/assets/f16ed6b7-052d-4bd3-b5a3-cdfc8fb64ff5)
 
 > [!NOTE]
-> The daemon is developed and tested on Linux and Windows. The macOS runtime and
-> installer are tested in CI, but no Mac hardware has run it against a live
-> Discord client. Prebuilt releases cover Linux (`x86_64`/`amd64`,
-> `aarch64`/`arm64`), Windows (`x86_64`/`amd64`), and macOS (`x86_64`/`amd64`,
-> `arm64`).
+> The daemonless plugin runs wherever a Cliamp build exposes the local IPC and
+> HTTP host services and Discord exposes its local socket or named pipe
+> (Linux, Windows, and macOS). The fallback `cliamp-rpcd` daemon is developed and
+> tested on Linux and Windows; its macOS runtime and installer are tested in CI,
+> but no Mac hardware has run the daemon against a live Discord client. Prebuilt
+> releases cover Linux (`x86_64`/`amd64`, `aarch64`/`arm64`), Windows
+> (`x86_64`/`amd64`), and macOS (`x86_64`/`amd64`, `arm64`).
 
 Upgrading from 1.x? The [migration guide](docs/migrating-to-2.0.md) is the short
 version: upgrade Cliamp, reinstall the plugin, remove two keys, and use the new
@@ -33,7 +43,8 @@ Building and internals live under [`docs/`](docs/) —
 
 - [Prerequisites](#prerequisites)
 - [Install](#install)
-  - [Install the plugin on its own](#install-the-plugin-on-its-own)
+  - [Install the plugin](#install-the-plugin)
+  - [Daemon fallback path](#daemon-fallback-path)
   - [Uninstall](#uninstall)
 - [Start and verify](#start-and-verify)
 - [Configuration](#configuration)
@@ -44,10 +55,12 @@ Building and internals live under [`docs/`](docs/) —
   - [Ask the plugin what it is doing](#ask-the-plugin-what-it-is-doing)
   - [Hide presence or open the diagnostics screen](#hide-presence-or-open-the-diagnostics-screen)
 - [Keep it running](#keep-it-running)
-  - [Update an installed copy](#update-an-installed-copy)
+  - [Update the plugin](#update-the-plugin)
+  - [Daemon fallback updates](#daemon-fallback-updates)
   - [Optional user service](#optional-user-service)
 - [Troubleshooting](#troubleshooting)
   - [Discord activity does not appear](#discord-activity-does-not-appear)
+  - [This plugin needs Cliamp with local IPC support](#this-plugin-needs-cliamp-with-local-ipc-support)
   - [The plugin has not published yet](#the-plugin-has-not-published-yet)
   - [This release needs Cliamp 3](#this-release-needs-cliamp-3)
   - [The service is installed but not started](#the-service-is-installed-but-not-started)
@@ -58,23 +71,28 @@ Building and internals live under [`docs/`](docs/) —
 
 ## Prerequisites
 
-- Cliamp 3 or newer on your `PATH` as `cliamp`. It loads WebAssembly plugins and
-  serves the retained IPC topic this daemon subscribes to; Cliamp 2.x does
-  neither. To build it, see
-  [Building from source](docs/building.md#build-cliamp-from-a-release-tag).
+- A Cliamp build with plugin local IPC support: it must accept `ipc:<pattern>`
+  manifest permissions and expose the `ipc.connect`, `ipc.read`, `ipc.write`, and
+  `ipc.close` host calls. The plugin also uses the `http` host service for
+  optional artwork lookups. A released Cliamp 3 build that predates this
+  capability rejects the manifest; see
+  [Daemon fallback path](#daemon-fallback-path). To build a suitable Cliamp, see
+  [Building from source](docs/building.md).
 - The Discord desktop client, signed in. Discord in a web browser does not
   expose the local IPC socket Rich Presence uses.
-- `curl`, `gh`, `sha256sum`, `tar`, and `systemctl` when installing from a
-  release on Linux. macOS uses the base-system `shasum` and `launchctl` instead.
 
-The daemon and Discord must run in the same desktop user session. The supplied
-service belongs to your user and needs no root access.
+The daemonless plugin needs only `cliamp`; it installs no binary, service, or
+`curl` step. The fallback `cliamp-rpcd` daemon has its own prerequisites:
+`curl`, `gh`, `sha256sum`, `tar`, and `systemctl` on Linux, or the base-system
+`shasum` and `launchctl` on macOS. Whichever path runs must share the desktop
+user session with Discord, and the fallback user service needs no root access.
 
-Windows uses the same plugin and installer flags but a different service model:
-a per-user logon Scheduled Task instead of a systemd unit. See
+Windows uses the same plugin install as every other platform. The fallback daemon
+has a per-user logon Scheduled Task instead of a systemd unit; see
 [Installing on Windows](docs/installing-windows.md) for the zip, `install.ps1`,
-and the task commands. macOS uses the same `install.sh` as Linux but a per-user
-launchd agent; see [Installing on macOS](docs/installing-macos.md).
+and task commands. macOS uses the same `install.sh` as Linux for the fallback
+daemon but a per-user launchd agent; see
+[Installing on macOS](docs/installing-macos.md).
 
 No Discord Developer Portal registration and no Last.fm API key are required.
 The community-maintained Cliamp Discord application is used by default, with its
@@ -86,8 +104,50 @@ key adds exact pages and its own images.
 
 ## Install
 
-One command installs the daemon and its user service, and can install the
-plugin and start the service in the same run. Go is not required. Linux gets a
+### Install the plugin
+
+Install the single WebAssembly module through Cliamp. Go is not required, and
+nothing is downloaded outside Cliamp:
+
+```sh
+cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.2.0
+```
+
+Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and declared permissions,
+and asks for approval. The plugin requests:
+
+- `keymap` for the two key bindings and `ui` for the diagnostics screen;
+- `http` for optional Last.fm, SoundCloud, and MusicBrainz/Cover Art Archive
+  artwork lookups;
+- `ipc:<pattern>` permission for the Discord IPC endpoints it may open. The
+  manifest lists the exact patterns for the runtime and temp roots
+  (`$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP`, `/tmp`), including the
+  Flatpak, Snap, and `discord` subdirectories, plus the direct
+  `discord-ipc-*` pattern used for the Windows named pipe.
+
+Because local IPC is a raw byte stream, Cliamp prints a high-risk warning and
+shows every exact `ipc:` pattern before approval. The approved patterns are
+stored with the trust record; adding a pattern on an update requires fresh
+approval. Cliamp still refuses its own `cliamp.sock`, `.pid`, and `.lock`
+files, and the plugin owns all Discord handshake, framing, request, and
+reconnect logic.
+
+Approve to install, then restart Cliamp, or run
+`cliamp plugins reload discord-rpc`, so a running player loads the module. On a
+Cliamp build that rejects the `ipc` permission, see
+[Daemon fallback path](#daemon-fallback-path).
+
+### Daemon fallback path
+
+Cliamp builds that do not know the `ipc:` permission reject this plugin
+manifest before loading it, so they cannot use the single-artifact daemonless
+path. Use the 2.2 release line for those hosts. The plugin also keeps the
+retained-snapshot fallback for a host that accepts the manifest but lacks or
+refuses the local IPC capability at runtime; in that case it logs
+`local IPC unavailable, using cliamp-rpcd` and expects the daemon.
+
+On the fallback path, one command installs the daemon and its user service, and
+can install the plugin and start the service in the same run. Linux gets a
 systemd user unit, macOS a launchd agent; on Windows, download the zip and run
 `install.ps1` instead. See the platform pages for those service commands.
 
@@ -154,25 +214,16 @@ agent, or stop and start it in the terminal.
 
 Run `sh install.sh --help` for the full list.
 
-### Install the plugin on its own
-
-If you installed the daemon without `--with-plugin`, install the plugin through
-Cliamp:
-
-```sh
-cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.2.0
-```
-
-Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and declared permissions,
-and asks for approval. The plugin requests `keymap` for its two key bindings and
-`ui` for the diagnostics screen; everything else it calls needs no permission.
-Review the source, hash, permissions, and filesystem access Cliamp shows before
-approving. Then restart Cliamp, or run `cliamp plugins reload discord-rpc`, so a
-running player loads the module.
-
 ### Uninstall
 
-To remove the daemon and service, run the uninstaller:
+To remove the plugin, run:
+
+```sh
+cliamp plugins remove discord-rpc
+```
+
+If you installed the fallback daemon path, remove the daemon and service with the
+uninstaller:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/fazaimron27/cliamp-plugin-discord-rpc/v2.2.0/uninstall.sh | sh
@@ -185,11 +236,7 @@ The uninstaller stops and disables the user service if it is active, removes the
 daemon and service definition, and preserves the Cliamp plugin, configuration,
 and playback state. On macOS it boots out the agent and removes both the staged
 and login copies. Use `--bin-dir` and `--service-dir` if you installed to custom
-locations. To remove the plugin as well:
-
-```sh
-cliamp plugins remove discord-rpc
-```
+locations.
 
 ---
 
@@ -197,7 +244,30 @@ cliamp plugins remove discord-rpc
 
 1. Start the Discord desktop client and sign in.
 2. Start or restart Cliamp and play a track.
-3. Run the daemon manually:
+3. Ask the plugin what it sees:
+
+```sh
+cliamp plugins call discord-rpc status
+cliamp plugins call discord-rpc check
+```
+
+The first successful publish logs `Broadcasting to Discord: Artist - Track
+(Album)` in Cliamp's status line for 20 seconds, or until another status message
+replaces it. The album appears only when the track has one. The line is the
+plugin's feedback, not a second copy of the card Discord shows. A playing track
+should then appear on your Discord profile. Pausing or stopping playback clears
+the activity, and the plugin reconnects to Discord on its own if Discord is
+restarted.
+
+There is no daemon process to keep open on this path. If the plugin logs
+`local IPC unavailable, using cliamp-rpcd`, it fell back to the fallback daemon
+contract; check the local IPC permission and follow the
+[troubleshooting section](#this-plugin-needs-cliamp-with-local-ipc-support).
+
+### Daemon verification
+
+If you installed the fallback daemon, start it manually instead of relying on the
+service:
 
 ```sh
 ~/.local/bin/cliamp-rpcd
@@ -214,17 +284,9 @@ $ cliamp-rpcd
 
 The first line reports the daemon's release. The subscription line confirms the
 plugin-to-daemon event stream, and the Discord line confirms the local Rich
-Presence connection. A playing track should then appear on your Discord profile.
-
-While a track plays, Cliamp's status line names what the plugin sent to the
-daemon, `Broadcasting to Discord: Artist - Track (Album)`, for 20 seconds or
-until another status message replaces it. The album appears only when the track
-has one. The line is the plugin's feedback, not a second copy of the card
-Discord shows.
-
-Keep this terminal open while using the daemon and press `Ctrl+C` to stop it.
-Pausing or stopping playback clears the activity, and the daemon reconnects on
-its own if Cliamp or Discord is restarted.
+Presence connection. Keep this terminal open while using the daemon and press
+`Ctrl+C` to stop it. The daemon reconnects on its own if Cliamp or Discord is
+restarted.
 
 Run `~/.local/bin/cliamp-rpcd --help` for all daemon options, `--version` to
 print the release and exit, `--check` to probe the environment before starting,
@@ -265,12 +327,12 @@ in their own section, and every one of them is optional:
 ```
 
 The `transport` and `state_path` keys from 1.x are read but ignored: 2.0 has no
-second transport. Remove both; until they are gone the daemon logs that they are
-ignored, and `--check` reports the same on its `config` line.
+second transport. Remove both; until they are gone the fallback daemon logs that
+they are ignored, and `--check` reports the same on its `config` line.
 
 ### Set it up from Cliamp
 
-Cliamp can edit the four daemon settings itself, without opening `config.toml`:
+Cliamp can edit the four plugin settings itself, without opening `config.toml`:
 
 ```sh
 cliamp setup plugins.discord-rpc
@@ -279,16 +341,17 @@ cliamp setup plugins.discord-rpc
 The form covers the application ID, the optional Last.fm key, and the large
 image's asset key and hover text. Saving writes only those four keys into
 `[plugins.discord-rpc]`; `enabled`, comments, and every unrelated section are
-left as they were. Restart the daemon afterwards so it reads the new values.
+left as they were. Restart Cliamp afterwards so the plugin reads the new values.
 
 The Last.fm key is an ordinary field, not a secret one. Cliamp's secret fields
 live in the credential store and require the plugin to hold the `credentials`
-permission, which this plugin does not request; `cliamp-rpcd` reads
+permission, which this plugin does not request; the fallback daemon also reads
 `config.toml` and cannot see that store. Keep the file readable only by your
 user, as Cliamp already expects.
 
-Restart Cliamp after changing any of them. The daemon reads this file once, at
-startup, and never again, so restart that half too:
+Restart Cliamp after changing any of them. The daemonless engine reads the
+configuration when it starts and the daemon reads its file once at startup, so
+if you are using the fallback daemon restart that half too:
 `systemctl --user restart cliamp-rpcd.service` if it runs as a service, or stop
 and start it if it is running in a terminal. The sections below cover each key.
 
@@ -311,10 +374,10 @@ lastfm_api_key = "YOUR_LASTFM_API_KEY"
 Only the API key is needed. Do not add the Last.fm shared secret.
 
 Since 1 December 2026 Last.fm requires the key's owner to have an active
-**Last.fm Pro** subscription for `track.getInfo`, the method this daemon uses.
-A key without Pro is not a broken setup: `--check` reports
-`Last.fm error 33: Pro Required - ...`, the journal reports the same
-failure, and the card falls through to the keyless sources.
+**Last.fm Pro** subscription for `track.getInfo`, the method this plugin uses.
+A key without Pro is not a broken setup: the plugin's diagnostics or the fallback
+daemon's `--check` report `Last.fm error 33: Pro Required - ...`, the logs carry
+the same failure, and the card falls through to the keyless sources.
 
 The key adds two things:
 
@@ -410,8 +473,8 @@ app_id = "YOUR_DISCORD_APPLICATION_ID"
 ```
 
 Newly uploaded Discord assets can take several minutes to become available.
-Command-line and environment overrides are also supported; run
-`cliamp-rpcd --help` for details.
+On the fallback daemon path, command-line and environment overrides are also
+supported; run `cliamp-rpcd --help` for details.
 
 ---
 
@@ -419,7 +482,7 @@ Command-line and environment overrides are also supported; run
 
 ### Ask the plugin what it is doing
 
-Cliamp 3 can run the plugin's own commands, which report what the daemon sees
+Cliamp can run the plugin's own commands, which report what the plugin sees
 before any of it reaches Discord:
 
 ```sh
@@ -457,24 +520,41 @@ restart; the record holds no track title, artist, album, or file path.
 
 The plugin binds two keys:
 
-- `Alt+D` hides or restores the Discord card. Hiding publishes a stopped
-  snapshot, so the card disappears at once; showing publishes the current track.
-  The choice is stored in Cliamp's plugin store and survives a restart. If that
-  store cannot be read, the plugin logs the failure once and keeps publishing,
-  because a transient store error must not silence the card.
+- `Alt+D` hides or restores the Discord card. Hiding clears the activity, so
+  the card disappears at once (on the fallback path it publishes a stopped
+  snapshot); showing publishes the current track. The choice is stored in
+  Cliamp's plugin store and survives a restart. If that store cannot be read,
+  the plugin logs the failure once and keeps publishing, because a transient
+  store error must not silence the card.
 - `Alt+S` opens a diagnostics screen with the current track, the presence state,
   the publish result, and the last error.
 
-Both bindings need permissions, so the trust prompt lists `keymap` and `ui`. A
-changed plugin file needs fresh approval anyway, because the player checks its
-bytes and permissions against `plugins/.trust.json`; installing a release asks
-for it, and `cliamp plugins trust discord-rpc` re-approves an installed one.
+The bindings need `keymap` and `ui`, and the card transport and optional
+artwork add `http` and the `ipc:<pattern>` grants, so the trust prompt lists all
+of them and highlights the local IPC patterns. A changed plugin file or
+permission list needs fresh approval, because the player checks its bytes and
+permissions against `plugins/.trust.json`; installing or updating asks for it,
+and `cliamp plugins trust discord-rpc` re-approves an installed one.
 
 ---
 
 ## Keep it running
 
-### Update an installed copy
+### Update the plugin
+
+The daemonless plugin has no process or service to keep running: its presence
+lives and reconnects while Cliamp runs, and clearing activity happens before
+Cliamp exits. Update it through Cliamp:
+
+```sh
+cliamp plugins update discord-rpc
+```
+
+If the new release changed the permission list, Cliamp shows the exact `ipc:`
+patterns again and asks for fresh approval before loading it. Restart Cliamp or
+run `cliamp plugins reload discord-rpc` when prompted.
+
+### Daemon fallback updates
 
 `cliamp-rpcd --upgrade` replaces the daemon and restarts the unit if it was
 running. It names the release it installs before it starts:
@@ -534,7 +614,9 @@ answer as its last line, and never fails because of it.
 
 ### Optional user service
 
-On Linux this is a systemd user unit; on macOS it is a launchd agent, and
+This service belongs to the fallback daemon path and has nothing to run on the
+daemonless path. On Linux it is a systemd user unit; on macOS it is a launchd
+agent, and
 [Installing on macOS](docs/installing-macos.md) has the `launchctl` commands.
 
 The installer leaves the unit installed, disabled, and stopped unless `--start`
@@ -578,8 +660,15 @@ has started yet.
 
 ## Troubleshooting
 
-Start with the built-in diagnostic. It probes each half for real and reports
-what it found:
+On the daemonless path, ask the plugin and read its log first:
+
+```sh
+cliamp plugins call discord-rpc check
+cliamp plugins logs discord-rpc
+```
+
+If the fallback daemon is installed, its built-in diagnostic probes each half for
+real and reports what it found:
 
 ```sh
 ~/.local/bin/cliamp-rpcd --check
@@ -614,11 +703,35 @@ presence.
 
 ### Discord activity does not appear
 
-- Confirm the Discord desktop client is running under the same Linux user.
+- Confirm the Discord desktop client is running under the same user session.
+- Confirm the plugin is installed, approved, enabled, and loaded:
+  `cliamp plugins list`, `cliamp plugins permissions discord-rpc`, and
+  `cliamp plugins logs discord-rpc`.
 - If using a custom application, confirm `app_id` exactly matches its Discord
   Application ID.
-- Check the daemon log with `journalctl --user -u cliamp-rpcd -f`.
-- Restart Discord if it was opened after the daemon; the daemon will reconnect.
+- On the daemonless path, check that the player has granted the `ipc:` patterns
+  and that Discord's socket or named pipe exists in one of the declared roots;
+  the plugin lists the exact patterns in its approval output. If the plugin log
+  says `local IPC unavailable, using cliamp-rpcd`, it is on the daemon fallback.
+- On the fallback path, check the daemon log with
+  `journalctl --user -u cliamp-rpcd -f`, and restart the daemon after starting
+  Discord; it reconnects on its own.
+
+### This plugin needs Cliamp with local IPC support
+
+A Cliamp build that predates plugin local IPC support rejects this manifest
+during install or scan with an error naming the `ipc` permission (for example
+`unknown or duplicate permission` or `ipc permission needs a pattern`). That
+build cannot run this artifact even though the plugin keeps a daemon fallback:
+the manifest is validated before the guest starts.
+
+On such a build, use the 2.2 release line's plugin and `cliamp-rpcd` daemon. If
+a newer Cliamp accepts the manifest but the plugin logs
+`local IPC unavailable, using cliamp-rpcd`, approve the `ipc:` patterns or
+reinstall the plugin, then make sure the fallback daemon is running if you want
+the snapshot fallback. A host that returns `unknown host method "ipc.connect"`
+or `ipc:<pattern> permission required` is describing that same missing or
+unapproved capability.
 
 ### The plugin has not published yet
 
@@ -641,7 +754,8 @@ topic only, so this line is the first thing to fix.
 
 ### This release needs Cliamp 3
 
-`--preflight`, and the installer that runs it, refuses a player that cannot load
+This check belongs to the fallback daemon installer. `--preflight`, and the
+installer that runs it, refuses a player that cannot load
 this release:
 
 ```text
@@ -693,15 +807,27 @@ release's tag.
 
 ## How it works
 
-The plugin hands the daemon a complete playback snapshot whenever Cliamp starts,
-changes track, changes playback state, seeks, or quits. The daemon resolves
-album artwork from the playback path, from Cliamp itself, and through Last.fm
-and MusicBrainz, then updates Discord over its local IPC socket.
+On a Cliamp build with local IPC support, the WebAssembly plugin runs the whole
+presence path inside Cliamp's sandbox. It discovers Discord's local Unix socket
+or Windows named pipe, opens a raw byte stream through Cliamp's permission-gated
+`ipc:` host service, performs the Discord handshake and framing itself, and
+sends `SET_ACTIVITY` updates for the current track. Optional Last.fm, SoundCloud,
+and MusicBrainz artwork lookups go through Cliamp's `http` host service. Every
+piece of work is incremental and driven by a single host timer, so no guest
+callback blocks on Discord or a slow network request, and Cliamp closes the
+plugin's connections when the plugin stops, reloads, or quits. Pausing or
+stopping clears the activity, hiding clears it immediately, and Discord
+reconnects are handled by the plugin's own backoff loop. There is no daemon,
+service, or second process.
 
-Snapshots travel over Cliamp's IPC broker, and the subscription doubles as the
-liveness signal: pausing or stopping clears activity, and an unclean Cliamp exit
-closes the stream and clears activity immediately. Nothing is written to disk
-between the two halves.
+The fallback keeps the retained-snapshot architecture. The plugin hands the
+`cliamp-rpcd` daemon a complete playback snapshot whenever Cliamp starts,
+changes track, changes playback state, seeks, or quits; the daemon resolves
+artwork and updates Discord. Snapshots travel over Cliamp's IPC broker, and the
+subscription doubles as the liveness signal: an unclean Cliamp exit closes the
+stream and clears activity immediately. On a host that accepts the manifest but
+lacks the local IPC capability at runtime, the plugin logs the fallback and
+publishes snapshots instead.
 
 Live radio gets its current song from the station's stream metadata. When a
 station row has no track title or artist, that metadata fills the empty line;

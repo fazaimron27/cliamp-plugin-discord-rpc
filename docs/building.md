@@ -1,22 +1,46 @@
 # Building from source
 
-This is the developer path: it builds Cliamp, the daemon, and the WebAssembly
-plugin from checkouts instead of downloading a release archive. For a normal
-installation, the [README](../README.md) is shorter and needs no Go toolchain.
+This is the developer path: it builds Cliamp, the WebAssembly plugin, and —
+only for the daemon fallback path — the daemon from checkouts instead of
+downloading a release archive. For a normal installation, the
+[README](../README.md) is shorter and needs no Go toolchain.
 
 ## Requirements
 
-- Git and Go 1.26.12 or newer to build Cliamp from a release tag.
+- Git and Go 1.26.12 or newer to build Cliamp.
 - Go 1.26 or newer to build the WebAssembly plugin.
-- Go 1.25 or newer to build the daemon.
-- Cliamp 3 on `PATH` for `plugins build`, `plugins check`, and
-  `plugins test`.
+- Go 1.25 or newer to build the fallback daemon.
+- A Cliamp build that includes plugin local IPC support on `PATH` for
+  `plugins build`, `plugins check`, and `plugins test` of the daemonless
+  plugin. The manifest declares `ipc:<pattern>` permissions, so an older Cliamp
+  build rejects it at build/check time. A stock Cliamp 3 release from before that
+  capability only works as the fallback daemon host.
 
-## Build Cliamp from a release tag
+## Build Cliamp
 
-2.0 needs Cliamp 3: WebAssembly plugins, the retained plugin event pub/sub API,
-and IPC protocol 3 all arrived together. Build the newest v3 release tag rather
-than `main`, so the player you test against is a release.
+### Daemonless path: build Cliamp with local IPC support
+
+The daemonless plugin needs a Cliamp build that accepts `ipc:<pattern>` manifest
+permissions and provides the `ipc.connect`, `ipc.read`, `ipc.write`, and
+`ipc.close` host byte-stream service. Until that capability is part of an
+upstream release, use a Cliamp checkout that carries the local IPC change and
+put its binary on `PATH` as `cliamp`:
+
+```sh
+cd <your-cliamp-checkout-with-local-ipc>
+go build -o cliamp .
+install -Dm755 ./cliamp ~/.local/bin/cliamp
+```
+
+Close any running Cliamp process before replacing its executable, then start it
+again after installing and trusting the plugin. Confirm that your shell resolves
+that binary with `command -v cliamp`.
+
+### Daemon fallback path: build Cliamp from a release tag
+
+The fallback daemon needs Cliamp 3: WebAssembly plugins, the retained plugin event
+pub/sub API, and IPC protocol 3 all arrived together. Build the newest v3 release
+tag rather than `main`, so the player you test against is a release.
 
 ```sh
 git clone --branch v3.0.0 --single-branch https://github.com/bjarneo/cliamp.git cliamp-v3
@@ -26,14 +50,17 @@ install -Dm755 ./cliamp ~/.local/bin/cliamp
 cd ..
 ```
 
-Close any running Cliamp process before replacing its executable, then start it
-again after installing and trusting the plugin.
-
 Confirm that your shell resolves the new binary with `command -v cliamp`. If it
 still finds an older `cliamp`, that binary is what the daemon will talk to, and
-`cliamp-rpcd --preflight` will say so.
+`cliamp-rpcd --preflight` will say so. Older Cliamp builds reject the updated
+plugin manifest because it declares `ipc:`, so keep this binary paired with the
+2.2 release line's plugin and this daemon.
 
-## Build the daemon
+## Build the fallback daemon
+
+The daemon is only needed for a Cliamp host that accepts the manifest but lacks
+or refuses the local IPC capability at runtime. It is also what the 2.2 release
+line's plugin talks to on older Cliamp builds.
 
 ```sh
 git clone --branch v2.2.0 --single-branch \
@@ -61,26 +88,33 @@ cp plugin/discord-rpc.wasm .
 ```
 
 `plugins build` compiles the guest and embeds `plugin.json` and `setup.json` in
-the custom sections Cliamp reads. The root `discord-rpc.wasm` is the artifact
-users install; the copy under `plugin/` is build output and is ignored by Git.
-Commit the root file with the source so `cliamp plugins install
+the custom sections Cliamp reads. Use the Cliamp build with local IPC support for
+this step: its `plugins check` and `plugins test` must accept the manifest's
+`ipc:` patterns. The root `discord-rpc.wasm` is the artifact users install; the
+copy under `plugin/` is build output and is ignored by Git. Commit the root file
+with the source so `cliamp plugins install
 fazaimron27/cliamp-plugin-discord-rpc` can fetch it.
 
 The artifact carries the same version as the daemon. When `plugin/plugin.json`
 or `plugin/snapshot.go` changes, rebuild and commit the root file in the same
-change; a daemon test reads the embedded manifest and fails when it drifts.
+change; a daemon test reads the embedded manifest and fails when the artifact
+version, ID, or events drift, and requires its permissions to stay a subset of
+the source manifest. The guest tests also derive the expected permission list
+from the Discord endpoint table, so adding an endpoint requires updating both
+the client and `plugin/plugin.json`.
 
 ## Install the source checkout
 
 Install the WebAssembly file through Cliamp, which prints the declared
-permissions and asks for approval:
+permissions (including the high-risk `ipc:` patterns) and asks for approval:
 
 ```sh
 install -Dm644 ./discord-rpc.wasm ~/.config/cliamp/plugins/discord-rpc.wasm
 cliamp plugins trust discord-rpc
 ```
 
-Then install the daemon half:
+That is the whole daemonless install. Only if you are testing the daemon
+fallback, also install the daemon:
 
 ```sh
 install -Dm755 ./cliamp-rpcd ~/.local/bin/cliamp-rpcd
@@ -105,7 +139,8 @@ checkout or specify the matching custom directories:
 before you trust a green run:
 
 - The WebAssembly plugin is a separate module, so the daemon's `./...` does not
-  reach it. Run its snapshot, diagnostics, and manifest tests directly:
+  reach it. Run its snapshot, diagnostics, manifest, artwork, Discord client, and
+  engine tests directly:
 
   ```sh
   cd plugin
@@ -130,7 +165,9 @@ CI runs the same things you would: `test -z "$(gofmt -l .)"`,
 `shellcheck -s sh install.sh uninstall.sh test/install_test.sh
 test/build_windows_archive.sh test/build_darwin_archive.sh test/archive_test.sh`,
 `go vet ./...`, `go build ./daemon/cmd/cliamp-rpcd`, `go test -race ./...`, the
-plugin module's tests and a `GOOS=wasip1` build, and the installer harness. The
+plugin module's tests and a `GOOS=wasip1` build, and the installer harness.
+Testing the daemonless path end-to-end additionally needs a Cliamp build with
+local IPC support and a mock Discord socket or a running Discord client. The
 release workflow adds smoke steps that install from the packed archives into a
 temporary prefix and run `--version`, so a broken archive fails before publish.
 
@@ -157,7 +194,9 @@ file is what users download.
 
 Which number moves for which change, and how a release is cut, is the
 [release contract](releasing.md). This section only says where the number is
-written.
+written. A manifest that declares `ipc:` cannot be installed by Cliamp builds
+that predate the local IPC permission; keep the old artifact available on its
+release tag for those hosts and state the requirement in the release notes.
 
 ## Comment convention
 

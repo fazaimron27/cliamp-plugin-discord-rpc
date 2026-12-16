@@ -5,6 +5,12 @@ Intel. It uses the same WebAssembly plugin as the Linux install and talks to
 Cliamp over the same AF_UNIX socket. The difference is the service model: macOS
 gets a per-user launchd agent instead of a systemd user unit.
 
+These instructions cover the daemon fallback archive. On a Cliamp build with
+plugin local IPC support, install only the WebAssembly plugin through Cliamp —
+there is no daemon, launchd agent, or native executable to install. Older Cliamp
+builds that reject the `ipc:` manifest permission should stay on the 2.2
+release line and use this fallback daemon path.
+
 This page covers the release archive. For a source checkout, see
 [Building from source](building.md).
 
@@ -12,7 +18,9 @@ This page covers the release archive. For a source checkout, see
 
 - macOS 12 or newer, on `arm64` or `x86_64`.
 - Cliamp 3 or newer as `cliamp` when you want the plugin installed by the
-  installer. The daemon can be installed before the player exists.
+  installer, on a build that accepts the plugin's manifest permissions. Older
+  Cliamp builds reject the `ipc:` permission and need the 2.2 release line. The
+  daemon can be installed before the player exists.
 - The Discord desktop client, signed in, in the same user session.
 - `gh` when the installer downloads the archive itself; it uses
   `gh attestation verify` before unpacking. This is not needed when you
@@ -128,8 +136,11 @@ cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v2.2.0
 ```
 
 Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and permissions, and
-asks for approval. A second install reports that the plugin already exists;
-remove it first with `cliamp plugins remove discord-rpc` to reinstall.
+asks for approval. On a Cliamp build with local IPC support the prompt also
+prints a high-risk warning with every exact `ipc:<pattern>` grant; approve it to
+enable the daemonless path, and expect fresh approval if a later release changes
+those patterns. A second install reports that the plugin already exists; remove
+it first with `cliamp plugins remove discord-rpc` to reinstall.
 
 ## Keep it running
 

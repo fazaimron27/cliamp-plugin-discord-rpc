@@ -13,7 +13,9 @@ One tag names the whole release. The `cliamp-rpcd` daemon and
 `discord-rpc.wasm` both carry the same number, and the release workflow refuses
 a tag that disagrees with `version.Number`. There is no per-half version. The
 bundled `install.sh` pins the same line, because it is what a release archive's
-own installer downloads.
+own installer downloads. The plugin is now the daemonless path on Cliamp builds
+with plugin local IPC support; the daemon remains shipped for runtime fallback
+and for the previous release installer on the 2.2 release line.
 
 The number describes the release, not each file. A change that touches only
 the WebAssembly plugin still moves the shared version, because the two halves
@@ -31,7 +33,10 @@ defines it. A version makes compatibility promises for three surfaces:
 
 - **The pairing contract.** The retained IPC topic, the snapshot's fields and
   schema, and the IPC protocol version. A daemon and a plugin that disagree
-  here do not work together.
+  here do not work together. On the daemonless path, the manifest's declared
+  permissions are also a contract with the host: a Cliamp build that does not
+  know an `ipc:<pattern>` permission rejects the artifact before the guest can
+  choose the fallback.
 - **The user surface.** `cliamp-rpcd` flags, `config.toml` keys, install
   paths, the plugin ID `discord-rpc`, and the plugin's commands and key
   bindings.
@@ -101,10 +106,29 @@ Once a release is warranted, the next section picks the number.
 | A field's meaning, the schema, topic, or transport changes | major |
 | A shipped flag, key, or plugin ID is removed with no alias | major |
 | Dropping support for a Cliamp line | major |
+| Adding a manifest permission that older Cliamp builds reject (such as `ipc:`) | major when it drops those builds |
 
 Once a release is warranted, its bump is the highest any of its changes
 requires. A feature and its fix in the same release is a minor; a release of
 only fixes and internal work is a patch.
+
+## Daemonless releases and older Cliamp
+
+The daemonless plugin declares `http` and exact `ipc:<pattern>` permissions.
+Cliamp validates the manifest before it starts the guest, so a Cliamp build that
+predates the `ipc` permission cannot install or load this artifact; its runtime
+snapshot fallback never gets a chance to run. That is a dropped Cliamp line
+under the table above, not a transparent minor upgrade: keep the previous
+release line and its daemon-based artifact available for those hosts, and ship a
+migration guide when a release makes the new manifest the default.
+
+A host that accepts the manifest but lacks or refuses the IPC capability at
+runtime can still use the daemon fallback, and the approved `ipc:<pattern>`
+list is stored with the trust record. Adding or changing a pattern changes the
+approval prompt, so release notes and migration notes must tell users to expect
+a fresh high-risk local IPC approval. `cliamp-rpcd --update` on an older host
+must not silently replace a daemon-compatible plugin with a manifest that host
+cannot load.
 
 ## Why a patch must be mix-safe
 
@@ -164,17 +188,24 @@ Until then, cut a final release or tag nothing.
    - `daemon/internal/version/version.go` (`Number`)
    - `plugin/snapshot.go` (`pluginVersion`)
    - `plugin/plugin.json` (`version`)
+   - `plugin/setup.json` needs and help text, when the runtime requirements or
+     permission wording change
    - `install.sh`, twice: the default and the `--version` help
    - `install.ps1`, twice: the default and the `--version` help
    - `README.md`, `docs/building.md`, `docs/installing-windows.md`, and
      `docs/installing-macos.md`, in commands and sample output
-   - `discord-rpc.wasm`, rebuilt from `plugin/` so its embedded manifest
-     carries the tag
+   - `discord-rpc.wasm`, rebuilt from `plugin/` with a Cliamp build that
+     supports the manifest's permissions so its embedded manifest carries the
+     tag and exact `ipc:` patterns
 
    The committed wasm is not optional: `cliamp plugins install <repo>@<tag>`
    fetches it from `raw.githubusercontent.com` at that tag, so whatever is
    committed is what users download. A release that forgets to rebuild it ships
-   a plugin whose manifest names the previous version.
+   a plugin whose manifest names the previous version or requests the previous
+   permission list. Before tagging, confirm the root artifact's embedded
+   manifest declares the same `http` and `ipc:<pattern>` permissions as
+   `plugin/plugin.json`, and that the release notes state the Cliamp local IPC
+   requirement and the fresh approval prompt.
 3. For a major that drops a Cliamp line or a shipped flag, confirm
    `docs/migrating-to-VERSION.md` exists and its symptom table matches what
    the release actually prints. The guide is part of the release, not an
@@ -202,9 +233,12 @@ Until then, cut a final release or tag nothing.
    `checksums.txt`, attests the archives, and publishes generated notes.
    Publishing waits for both installs to pass.
 8. Verify the published release before announcing it: the daemon in the
-   archive prints the version, the bundled `discord-rpc.wasm` manifest agrees,
-   `sha256sum -c checksums.txt` passes, and `gh attestation verify <archive>
-   --repo <repository>` passes.
+   archive prints the version, the bundled `discord-rpc.wasm` manifest agrees
+   and lists the expected `http` and `ipc:` permissions, `sha256sum -c
+   checksums.txt` passes, and `gh attestation verify <archive>
+   --repo <repository>` passes. Smoke-test `cliamp plugins install` from the
+   archive against a Cliamp build with local IPC support, or note the previous release
+   line in the release notes when testing against an older host.
 
 If a release is wrong, cut the next patch. Tags are immutable, and a moved tag
 makes every checksum, attestation, and cached copy disagree at once.
