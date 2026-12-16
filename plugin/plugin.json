@@ -3,7 +3,7 @@
   "id": "discord-rpc",
   "name": "Discord RPC",
   "version": "2.2.0",
-  "description": "Publish playback snapshots for the cliamp-rpcd Discord bridge.",
+  "description": "Show what Cliamp is playing on Discord with Rich Presence.",
   "events": [
     "app.start",
     "track.change",
@@ -17,16 +17,45 @@
   ],
   "permissions": [
     "keymap",
-    "ui"
+    "ui",
+    "http",
+    "ipc:discord-ipc-*",
+    "ipc:$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-*",
+    "ipc:$XDG_RUNTIME_DIR/snap.discord/discord-ipc-*",
+    "ipc:$XDG_RUNTIME_DIR/discord/discord-ipc-*",
+    "ipc:$TMPDIR/app/com.discordapp.Discord/discord-ipc-*",
+    "ipc:$TMPDIR/snap.discord/discord-ipc-*",
+    "ipc:$TMPDIR/discord/discord-ipc-*",
+    "ipc:$TMP/app/com.discordapp.Discord/discord-ipc-*",
+    "ipc:$TMP/snap.discord/discord-ipc-*",
+    "ipc:$TMP/discord/discord-ipc-*",
+    "ipc:$TEMP/app/com.discordapp.Discord/discord-ipc-*",
+    "ipc:$TEMP/snap.discord/discord-ipc-*",
+    "ipc:$TEMP/discord/discord-ipc-*",
+    "ipc:/tmp/app/com.discordapp.Discord/discord-ipc-*",
+    "ipc:/tmp/snap.discord/discord-ipc-*",
+    "ipc:/tmp/discord/discord-ipc-*"
   ],
   "keys": {
     "alt+d": "Toggle Discord presence",
     "alt+s": "Show Discord RPC diagnostics"
   },
   "fields": [
-    {"key": "app_id", "label": "Discord application ID"},
-    {"key": "lastfm_api_key", "label": "Last.fm API key"},
-    {"key": "large_image", "label": "Large image asset"},
-    {"key": "large_text", "label": "Large image text"}
+    {
+      "key": "app_id",
+      "label": "Discord application ID"
+    },
+    {
+      "key": "lastfm_api_key",
+      "label": "Last.fm API key"
+    },
+    {
+      "key": "large_image",
+      "label": "Large image asset"
+    },
+    {
+      "key": "large_text",
+      "label": "Large image text"
+    }
   ]
 }

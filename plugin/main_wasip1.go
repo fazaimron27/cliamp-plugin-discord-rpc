@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 
 	cliamp "github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/sdk"
 )
@@ -30,15 +31,11 @@ func handle(method string, params json.RawMessage) (any, error) {
 	}
 	switch method {
 	case "app.start", "track.change", "playback.state", "player.seek":
-		_, warning, err := publishUnlessHidden(hostPresence{}, func() error {
-			return publish(params, "")
-		})
-		if presenceWarnings.note(warning) {
-			_ = logError("discord-rpc: read presence flag: " + warning.Error())
-		}
-		return nil, err
+		return nil, handlePlaybackEvent(params)
 	case "app.quit":
-		return nil, publish(nil, "stopped")
+		return nil, handleAppQuit()
+	case "timer":
+		return nil, handleEngineTimer(params)
 	case "key":
 		return nil, handleKey(params)
 	}
@@ -104,23 +101,38 @@ func showDiagnosticsScreen() error {
 // reply for the event that caused it. Every attempt folds into the diagnostic
 // record first, so the status command can explain a card that stopped moving.
 func publish(params json.RawMessage, forcedStatus string) error {
-	event := playbackEvent{}
-	if len(params) > 0 && string(params) != "null" {
-		if err := json.Unmarshal(params, &event); err != nil {
-			recordPublish(snapshot{}, false, err)
-			return logError("discord-rpc: read event: " + err.Error())
-		}
-	}
-	snap, ok, err := buildSnapshot(event, forcedStatus, &hostSource{})
+	snap, ok, err := snapshotForEvent(params, forcedStatus, &hostSource{})
 	if err != nil {
 		recordPublish(snapshot{}, false, err)
-		return logError("discord-rpc: read player state: " + err.Error())
+		return logError("discord-rpc: " + err.Error())
 	}
 	if !ok {
 		recordPublish(snapshot{}, false, errNoPlayerState)
 		return logError("discord-rpc: no player state available, skipping publish")
 	}
-	err = cliamp.Call("publish", map[string]any{
+	return publishSnapshot(snap)
+}
+
+// snapshotForEvent reads one event document and fills its omitted fields from
+// the live player and track. Errors carry the same wording the log reports.
+func snapshotForEvent(params json.RawMessage, forcedStatus string, source fallbackSource) (snapshot, bool, error) {
+	event := playbackEvent{}
+	if len(params) > 0 && string(params) != "null" {
+		if err := json.Unmarshal(params, &event); err != nil {
+			return snapshot{}, false, fmt.Errorf("read event: %w", err)
+		}
+	}
+	snap, ok, err := buildSnapshot(event, forcedStatus, source)
+	if err != nil {
+		return snapshot{}, false, fmt.Errorf("read player state: %w", err)
+	}
+	return snap, ok, nil
+}
+
+// publishSnapshot publishes one retained snapshot to the Cliamp IPC daemon
+// path and announces the track it carried.
+func publishSnapshot(snap snapshot) error {
+	err := cliamp.Call("publish", map[string]any{
 		"topic":   "playback",
 		"payload": snap,
 		"retain":  true,
@@ -266,10 +278,10 @@ func (hostPresence) SetHidden(hidden bool) error {
 
 // PublishLive publishes the snapshot an ordinary event would send now.
 func (hostPresence) PublishLive() error {
-	return publish(nil, "")
+	return handleShowPresence()
 }
 
-// PublishStopped clears the card through the same retained topic.
+// PublishStopped clears the card through the active transport.
 func (hostPresence) PublishStopped() error {
-	return publish(nil, "stopped")
+	return handleHidePresence()
 }

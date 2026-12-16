@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/discord"
 )
 
 type fakeSource struct {
@@ -305,10 +307,9 @@ func TestSnapshotMarshalsEveryDaemonField(t *testing.T) {
 // The manifest and the source must report one release, subscribe to exactly
 // the events the handler answers, declare exactly the commands and keys the
 // handler reads, request only the permissions those need, and declare the
-// settings form the daemon reads. The form deliberately omits the two keys the
-// Lua plugin also uses: Cliamp's SaveSection writes only the keys a form
-// declares, so naming transport and state_path here would let the form rewrite
-// or drop what the Lua half depends on.
+// settings form the user edits. The IPC patterns come from the Discord
+// endpoint list, so the manifest cannot grant less or more than the client can
+// reach, and `http` covers the optional catalog requests.
 func TestManifestMatchesTheGuest(t *testing.T) {
 	data, err := os.ReadFile("plugin.json")
 	if err != nil {
@@ -353,7 +354,8 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 	if len(manifest.Events) != len(required) {
 		t.Errorf("manifest subscribes to %v, want exactly %v", manifest.Events, required)
 	}
-	wantPermissions := []string{"keymap", "ui"}
+	wantPermissions := append([]string{"http", "keymap", "ui"}, discord.PermissionPatterns()...)
+	sort.Strings(wantPermissions)
 	permissions := append([]string(nil), manifest.Permissions...)
 	sort.Strings(permissions)
 	if !reflect.DeepEqual(permissions, wantPermissions) {
@@ -427,7 +429,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 			t.Errorf("setup help for %q is empty", key)
 		}
 		if entry.Secret != nil && *entry.Secret {
-			t.Errorf("setup marks %q secret, but the daemon cannot read the credential store", key)
+			t.Errorf("setup marks %q secret, but the daemon fallback reads config.toml only", key)
 		}
 	}
 }
