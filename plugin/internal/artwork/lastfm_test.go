@@ -40,6 +40,36 @@ func TestLastFMArtworkResolutionAndCache(t *testing.T) {
 	}
 }
 
+// Last.fm trims the artist and title once, and both the cache key and the
+// request use the trimmed values. A padded second lookup hits the same cache
+// entry rather than asking the API again with the untrimmed name.
+func TestLastFMResolveTrimsArtistAndTitleForTheRequestAndCacheKey(t *testing.T) {
+	requests := 0
+	var query url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		query = r.URL.Query()
+		_, _ = w.Write([]byte(`{"track":{"album":{"image":[{"#text":"https://img/large.jpg"}]}}}`))
+	}))
+	defer server.Close()
+
+	resolver := NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client())))
+	info, err := resolver.Resolve(context.Background(), "  Artist  ", "\tTrack \n")
+	if err != nil || info.Image != "https://img/large.jpg" {
+		t.Fatalf("Resolve() = %+v, %v", info, err)
+	}
+	if query.Get("artist") != "Artist" || query.Get("track") != "Track" {
+		t.Errorf("request query = %q; want trimmed artist and title", query.Encode())
+	}
+	info, err = resolver.Resolve(context.Background(), "Artist", "Track")
+	if err != nil || info.Image != "https://img/large.jpg" {
+		t.Fatalf("cached Resolve() = %+v, %v", info, err)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want 1 shared cache entry", requests)
+	}
+}
+
 // A resolver built with no API key returns no artwork and no error, so the
 // plugin can run without Last.fm configured.
 func TestLastFMArtworkDisabledWithoutKey(t *testing.T) {

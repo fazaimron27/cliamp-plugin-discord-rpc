@@ -1,16 +1,11 @@
 package artwork
 
-// This file is the player half of artwork resolution: it asks Cliamp what
-// artwork it holds for the track being played. Two rules decide whether the
-// answer is published, and both are here because both are about not trusting
-// it. The player answers from live state rather than replying about what it was
-// asked, so an answer can describe a track the player has already left. And the
-// URL comes from a provider rather than from the plugin, so it is admitted by
-// host allowlist the way every other provider-supplied URL in this repository
-// is.
+// This file holds the artwork URL rule and its host allowlist. Two rules decide
+// whether a provider-supplied cover is published, and both are here because
+// both are about not trusting it: the URL must be clean HTTPS with no
+// credential, and its host must be on the artwork allowlist.
 
 import (
-	"context"
 	"strings"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
@@ -67,21 +62,6 @@ var artHosts = map[string]bool{
 	"i2.sndcdn.com":            true,
 	"i3.sndcdn.com":            true,
 	"i4.sndcdn.com":            true,
-}
-
-// Player resolves the artwork Cliamp holds for a track. The Wasm plugin builds
-// its state from the event and track.get, so the cover is already in the
-// request and no separate host read is needed.
-type Player struct{}
-
-// Resolve returns the player's artwork for the requested track, or an empty
-// answer when no usable cover is present or the URL is not on the allowlist.
-func (p *Player) Resolve(ctx context.Context, request Request) TrackInfo {
-	_ = ctx
-	if request.AlbumArtURL != "" {
-		return TrackInfo{Image: artworkURL(request.AlbumArtURL)}
-	}
-	return TrackInfo{}
 }
 
 // artworkURL returns raw only when it is a URL the plugin may publish and it

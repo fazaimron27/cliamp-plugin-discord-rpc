@@ -114,10 +114,9 @@ type lookup struct {
 	expires time.Time
 }
 
-// TrackInfo is what one catalog lookup yields: a public image URL, the public
-// pages for the track and its artist, and which catalog supplied the pages. An
-// empty field means the catalog supplied nothing usable for it, which is not an
-// error.
+// TrackInfo is what one catalog lookup yields: a public image URL and the
+// public pages for the track and its artist. An empty field means the catalog
+// supplied nothing usable for it, which is not an error.
 //
 // The three arrive together in one response, so reading the two pages costs no
 // request the artwork did not already make. They are comparable, which is how
@@ -126,18 +125,7 @@ type TrackInfo struct {
 	Image     string
 	TrackURL  string
 	ArtistURL string
-	// Source names the catalog TrackURL and ArtistURL came from, so the card's
-	// links retain their origin. It is empty when neither page was supplied, and
-	// Last.fm's lookup sets it only when it found pages.
-	Source string
 }
-
-// SourceLastFM and SourceMusicBrainz name the two catalogs that can supply the
-// track and artist pages.
-const (
-	SourceLastFM      = "Last.fm"
-	SourceMusicBrainz = "MusicBrainz"
-)
 
 // live reports whether an entry is still worth serving. Serving and pruning ask
 // the same question through this one method, so the entry it stops serving is
@@ -235,10 +223,12 @@ func (r *LastFM) forget() {
 // track, which the track decode below would otherwise read as "no artwork"; it
 // is returned as an APIError instead.
 func (r *LastFM) Resolve(ctx context.Context, artist, title string) (TrackInfo, error) {
-	if r.apiKey == "" || strings.TrimSpace(artist) == "" || strings.TrimSpace(title) == "" {
+	artist = strings.TrimSpace(artist)
+	title = strings.TrimSpace(title)
+	if r.apiKey == "" || artist == "" || title == "" {
 		return TrackInfo{}, nil
 	}
-	key := strings.ToLower(strings.TrimSpace(artist) + "\x00" + strings.TrimSpace(title))
+	key := strings.ToLower(artist + "\x00" + title)
 	r.mu.Lock()
 	entry, ok := r.known[key]
 	live := ok && entry.live(r.now())
@@ -288,9 +278,6 @@ func (r *LastFM) Resolve(ctx context.Context, artist, title string) (TrackInfo, 
 		Image:     image,
 		TrackURL:  lastFMURL(result.Track.URL),
 		ArtistURL: lastFMURL(result.Track.Artist.URL),
-	}
-	if info.TrackURL != "" || info.ArtistURL != "" {
-		info.Source = SourceLastFM
 	}
 	r.remember(key, info)
 	return info, nil

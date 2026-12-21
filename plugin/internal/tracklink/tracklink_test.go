@@ -203,6 +203,28 @@ func TestFindNeverPublishesACredentialSubstring(t *testing.T) {
 	}
 }
 
+// Resolve answers a path's provider page and derived thumbnail from one
+// validation pass, so a caller that needs both does not parse the path twice.
+func TestResolveAnswersLinkAndThumbnailTogether(t *testing.T) {
+	video := Resolve("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefg")
+	if !video.HasLink || video.Link != (Link{Provider: "YouTube", URL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}) {
+		t.Errorf("video link = %+v, want the canonical YouTube page", video)
+	}
+	if !video.HasThumbnail || video.Thumbnail != "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg" {
+		t.Errorf("video thumbnail = %q, want the derived thumbnail", video.Thumbnail)
+	}
+
+	track := Resolve("spotify:track:4uLU6hMCjMI75M1A2tKUQC")
+	if !track.HasLink || track.HasThumbnail || track.Link.Provider != "Spotify" {
+		t.Errorf("track target = %+v, want only the provider page", track)
+	}
+
+	local := Resolve("/music/song.flac")
+	if local.HasLink || local.HasThumbnail {
+		t.Errorf("local target = %+v, want a refusal", local)
+	}
+}
+
 // TestFindTranslatesOpaqueURIs covers the translation mechanism: a URI with no
 // public form of its own — spotify:track:<id>, tidal://track/<id>,
 // yandex:track:<id>, qobuz://track/<id>, and Cliamp v3's plugin:// paths — is

@@ -32,7 +32,7 @@ func (e *Engine) ensureArtwork(now time.Time) {
 }
 
 func (e *Engine) startLookup(now time.Time) {
-	lookup, first := e.resolver.Begin(artworkRequest(e.state))
+	lookup, first := e.resolver.Begin(artworkRequest(e.state, e.target))
 	e.lookup = lookup
 	e.lookupActive = !first.Done
 	if first.Report {

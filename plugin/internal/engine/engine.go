@@ -77,6 +77,7 @@ type Engine struct {
 	now       func() time.Time
 
 	state     playback.State
+	target    tracklink.Target
 	haveState bool
 	hidden    bool
 	tracker   timelineTracker
@@ -131,8 +132,6 @@ func New(cfg Config, host Host, callbacks Callbacks, now func() time.Time) *Engi
 		reconnectDelay: dialRetryInitial,
 	}
 	e.resolver = artwork.Resolver{
-		Derived:    tracklink.Artwork,
-		Player:     &artwork.Player{},
 		LastFM:     artwork.NewLastFM(cfg.LastFMAPIKey, artwork.WithLastFMFetcher(host), artwork.WithLastFMClock(now)),
 		SoundCloud: artwork.NewSoundCloud(artwork.WithSoundCloudFetcher(host), artwork.WithSoundCloudClock(now)),
 		MusicBrainz: artwork.NewMusicBrainz(
@@ -156,6 +155,7 @@ func (e *Engine) UpdateState(state playback.State, hidden bool, now time.Time) {
 	e.applyHidden(hidden)
 	state = e.tracker.Accept(state)
 	e.state = state
+	e.target = tracklink.Resolve(state.Path)
 	e.haveState = true
 	if !hidden && state.IsPlaying() {
 		e.triedDiscord = true
@@ -322,7 +322,7 @@ func (e *Engine) currentDesired(now time.Time) (string, *presence.Activity) {
 	if e.hidden || !e.state.IsPlaying() {
 		return "clear", nil
 	}
-	links := linksFor(e.state, e.artworkInfo)
+	links := linksFor(e.state, e.target, e.artworkInfo)
 	key := republishKey(e.state, e.artworkInfo, links)
 	activity := presence.Build(
 		e.state,

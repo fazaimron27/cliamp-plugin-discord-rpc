@@ -2,14 +2,15 @@ package artwork
 
 // This file is the MusicBrainz and Cover Art Archive half of artwork
 // resolution: it is the residue catalog for tracks no provider page and no
-// player image covers. One recording search yields the public recording and
+// carried cover settles, and it supplies an exact artist page for a
+// route-less provider. One recording search yields the public recording and
 // artist pages and the release groups a cover may hang from; one Cover Art
 // Archive request says whether the chosen release group has a front image.
 //
 // The two requests are deliberately separate. A search is worth making for the
 // pages alone, and a cover is worth asking about only when the image is still
-// empty after the player has been consulted. Keeping them behind one type lets
-// the resolver call the half it needs without a second lookup.
+// empty after the carried cover has been consulted. Keeping them behind one
+// type lets the lookup call the half it needs without a second lookup.
 //
 // Everything here is rate-limited and cached. MusicBrainz allows one request
 // per second per IP and answers a burst with 503, and the plugin may have a
