@@ -344,7 +344,6 @@ func TestPresenceLinksAProviderTrackToItsOwnService(t *testing.T) {
 		Path: "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
 	}
 	links := presence.Links{
-		Provider:        "Spotify",
 		ProviderURL:     "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
 		ArtistSearchURL: "https://open.spotify.com/search/Artist",
 	}
@@ -408,7 +407,6 @@ func TestPresenceArtistLinkPrecedence(t *testing.T) {
 			name:  "the provider search wins over the exact Last.fm artist page",
 			state: playback.State{Status: "playing", Artist: "Artist"},
 			links: presence.Links{
-				Provider:        "Spotify",
 				ArtistSearchURL: "https://open.spotify.com/search/Artist",
 				ArtistURL:       "https://www.last.fm/music/Artist",
 			},
@@ -460,7 +458,6 @@ func TestPresenceLinksAStreamWhenThePathIdentifiesTheTrack(t *testing.T) {
 		Path: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 	}
 	links := presence.Links{
-		Provider:    "YouTube",
 		ProviderURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 	}
 	activity := presence.Build(state, presence.Options{}, "https://img/cover.jpg", links, time.Unix(1000, 0))
@@ -493,7 +490,7 @@ func TestPresenceLinksAKeylessStreamToTheArtistSearch(t *testing.T) {
 }
 
 // A catalog track page links the title, artwork, and artist line regardless of
-// which catalog supplied it; the source no longer changes a button label.
+// which catalog supplied it.
 func TestPresenceLinksCatalogPagesWithoutATrackButton(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -501,14 +498,10 @@ func TestPresenceLinksCatalogPagesWithoutATrackButton(t *testing.T) {
 	}{
 		{
 			name:  "a MusicBrainz page",
-			links: presence.Links{TrackURL: "https://musicbrainz.org/recording/1b022e01-4da6-387b-8658-8678046e4cef", Source: "MusicBrainz"},
+			links: presence.Links{TrackURL: "https://musicbrainz.org/recording/1b022e01-4da6-387b-8658-8678046e4cef"},
 		},
 		{
 			name:  "a Last.fm page",
-			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track", Source: "Last.fm"},
-		},
-		{
-			name:  "an unnamed page",
 			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track"},
 		},
 	}
@@ -540,7 +533,6 @@ func TestPresenceLinksTheArtworkEvenWithoutAlbumArt(t *testing.T) {
 		Path: "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
 	}
 	links := presence.Links{
-		Provider:    "Spotify",
 		ProviderURL: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
 	}
 	activity := presence.Build(state, presence.Options{LargeImage: "cliamp"}, "", links, time.Unix(1000, 0))

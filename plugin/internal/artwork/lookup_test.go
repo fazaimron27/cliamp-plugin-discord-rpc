@@ -212,6 +212,56 @@ func TestLookupMakesAtMostOneRequestPerStep(t *testing.T) {
 	t.Fatal("lookup did not finish")
 }
 
+// The incremental lookup applies the same provider-page rule as the blocking
+// resolver: a route-less provider gains the exact MusicBrainz artist page, while
+// a provider with an artist search route keeps both catalog pages out of the
+// answer and still uses the MusicBrainz cover.
+func TestLookupFillsOnlyRouteLessProviderArtistFromMusicBrainz(t *testing.T) {
+	cases := []struct {
+		name       string
+		path       string
+		wantArtist string
+	}{
+		{"Tidal", "tidal://track/123456789", "https://musicbrainz.org/artist/00000000-0000-0000-0000-000000000004"},
+		{"Spotify", "spotify:track:4uLU6hMCjMI75M1A2tKUQC", ""},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fetcher := &scriptedFetcher{respond: func(request FetchRequest) (FetchResponse, error) {
+				if request.Method == "HEAD" {
+					return FetchResponse{Status: 200}, nil
+				}
+				return FetchResponse{Status: 200, Body: []byte(`{"recordings":[{"id":"00000000-0000-0000-0000-000000000003","score":100,"title":"T","artist-credit":[{"artist":{"id":"00000000-0000-0000-0000-000000000004"}}],"releases":[{"release-group":{"id":"00000000-0000-0000-0000-000000000006","primary-type":"Album"}}]}]}`)}, nil
+			}}
+			resolver := Resolver{MusicBrainz: NewMusicBrainz(
+				WithMusicBrainzFetcher(fetcher),
+				WithMusicBrainzInterval(0),
+				WithMusicBrainzSingleAttempt(),
+			)}
+			lookup, _ := resolver.Begin(Request{Path: testCase.path, Artist: "A", Title: "T"})
+			reports, err, _ := runIncremental(t, lookup, nil)
+			if err != nil {
+				t.Fatalf("lookup error = %v", err)
+			}
+			if len(reports) != 1 {
+				t.Fatalf("reports = %d, want 1", len(reports))
+			}
+			if reports[0].TrackURL != "" {
+				t.Errorf("TrackURL = %q; want no catalog recording page", reports[0].TrackURL)
+			}
+			if reports[0].ArtistURL != testCase.wantArtist {
+				t.Errorf("ArtistURL = %q; want %q", reports[0].ArtistURL, testCase.wantArtist)
+			}
+			if !strings.HasSuffix(reports[0].Image, "/front-500") {
+				t.Errorf("Image = %q; want the MusicBrainz cover", reports[0].Image)
+			}
+			if fetcher.count() != 2 {
+				t.Errorf("requests = %d; want one search and one cover check", fetcher.count())
+			}
+		})
+	}
+}
+
 func TestLookupWaitsForMusicBrainzPacing(t *testing.T) {
 	now := time.Unix(100, 0)
 	fetcher := &scriptedFetcher{respond: func(request FetchRequest) (FetchResponse, error) {
@@ -318,7 +368,6 @@ func TestLookupCoversPlayerSnapshotCover(t *testing.T) {
 		return FetchResponse{Status: 200, Body: []byte(`{"recordings":[]}`)}, nil
 	}}
 	resolver := Resolver{
-		Player:      &Player{},
 		LastFM:      NewLastFM("key", WithLastFMFetcher(fetcher)),
 		MusicBrainz: NewMusicBrainz(WithMusicBrainzFetcher(mbFetcher), WithMusicBrainzInterval(0), WithMusicBrainzSingleAttempt()),
 	}

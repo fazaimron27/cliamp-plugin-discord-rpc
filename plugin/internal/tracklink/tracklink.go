@@ -113,28 +113,53 @@ type Link struct {
 	URL      string
 }
 
+// Target is what one playback path yields to the card: its provider page, if
+// any, and the YouTube thumbnail derived from the same validated video id.
+type Target struct {
+	Link         Link
+	HasLink      bool
+	Thumbnail    string
+	HasThumbnail bool
+}
+
+// Resolve validates path once and reports both its provider page and its
+// derived thumbnail. A caller needing both saves the second parse that calling
+// Find and Artwork separately would cost.
+func Resolve(path string) Target {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return Target{}
+	}
+	if link, ok := fromURIPrefix(path); ok {
+		return Target{Link: link, HasLink: true}
+	}
+	if name, canonicalHost, id, ok := videoPath(path); ok {
+		return Target{
+			Link: Link{
+				Provider: name,
+				URL:      "https://" + canonicalHost + "/watch?v=" + id,
+			},
+			HasLink:      true,
+			Thumbnail:    fmt.Sprintf(youtubeThumbnail, id),
+			HasThumbnail: true,
+		}
+	}
+	if link, ok := fromNeteaseURL(path); ok {
+		return Target{Link: link, HasLink: true}
+	}
+	if link, ok := fromPageURL(path); ok {
+		return Target{Link: link, HasLink: true}
+	}
+	return Target{}
+}
+
 // Find reports the provider that owns path and the exact public URL for the
 // track. ok is false for every path that must not be published: a local
 // filesystem path, a radio stream, a self-hosted stream URL carrying a
 // credential, and any provider not on either allowlist.
 func Find(path string) (Link, bool) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return Link{}, false
-	}
-	if link, ok := fromURIPrefix(path); ok {
-		return link, true
-	}
-	if link, ok := fromVideoURL(path); ok {
-		return link, true
-	}
-	if link, ok := fromNeteaseURL(path); ok {
-		return link, true
-	}
-	if link, ok := fromPageURL(path); ok {
-		return link, true
-	}
-	return Link{}, false
+	target := Resolve(path)
+	return target.Link, target.HasLink
 }
 
 // SoundCloudTrack reports the canonical SoundCloud track page for path. It is
@@ -144,10 +169,20 @@ func Find(path string) (Link, bool) {
 // than a URL that does not describe the track.
 func SoundCloudTrack(path string) (string, bool) {
 	link, ok := Find(path)
-	if !ok || link.Provider != soundcloudName {
+	if !ok {
 		return "", false
 	}
-	return link.URL, true
+	return link.SoundCloudTrack()
+}
+
+// SoundCloudTrack reports the canonical SoundCloud page named by an already
+// validated link, so a caller holding a Link does not have to parse its path
+// again. Any other provider reports false.
+func (l Link) SoundCloudTrack() (string, bool) {
+	if l.Provider != soundcloudName {
+		return "", false
+	}
+	return l.URL, true
 }
 
 // uriTranslations is the translation mechanism's allowlist: the opaque prefix
@@ -229,23 +264,8 @@ func isNumericID(id string) bool {
 	return true
 }
 
-// fromVideoURL handles the URL rebuild mechanism for video paths. The URL is
-// rebuilt from the video id rather than reused, so a watch URL carrying list=,
-// index= or t= is narrowed to the video and the host that is published is one
-// we constructed.
-func fromVideoURL(path string) (Link, bool) {
-	name, canonicalHost, id, ok := videoPath(path)
-	if !ok {
-		return Link{}, false
-	}
-	return Link{
-		Provider: name,
-		URL:      "https://" + canonicalHost + "/watch?v=" + id,
-	}, true
-}
-
 // videoPath extracts a video's provider name, canonical host and id from a
-// path. Find and Artwork both go through it, so the id has exactly one
+// path. Resolve and Artwork both go through it, so the id has exactly one
 // validation site and a provider cannot become linkable without becoming
 // artwork-able in the same change.
 func videoPath(path string) (name, canonicalHost, id string, ok bool) {
@@ -439,11 +459,8 @@ func containsString(values []string, wanted string) bool {
 // network, no cache and no host allowlist to keep. The variant is chosen for
 // always existing — see youtubeThumbnail.
 func Artwork(path string) (string, bool) {
-	_, _, id, ok := videoPath(strings.TrimSpace(path))
-	if !ok {
-		return "", false
-	}
-	return fmt.Sprintf(youtubeThumbnail, id), true
+	target := Resolve(path)
+	return target.Thumbnail, target.HasThumbnail
 }
 
 // normaliseHost lowercases the host and drops a leading www. or m., mirroring

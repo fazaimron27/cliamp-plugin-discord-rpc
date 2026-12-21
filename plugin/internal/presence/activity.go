@@ -62,12 +62,7 @@ type Options struct {
 // fields for URI syntax alone and rejects the whole activity when one is
 // malformed, so a value that is not known to be a URL must never be sent.
 type Links struct {
-	// Provider names the service ProviderURL belongs to. Only the name is carried
-	// here for link bookkeeping; it is empty when the playback path matched no
-	// allowlist.
-	Provider string
-	// ProviderURL is that service's own page for the track, derived from the
-	// playback path.
+	// ProviderURL is the playback path's own service page for the track.
 	ProviderURL string
 	// ArtistSearchURL is that service's artist search for this artist's name.
 	// No artist ID exists anywhere in the pipeline, so a provider track can
@@ -77,10 +72,6 @@ type Links struct {
 	// its artist. They arrive with the artwork, so they cost no extra request.
 	TrackURL  string
 	ArtistURL string
-	// Source names the catalog TrackURL and ArtistURL came from. An empty value
-	// is read as Last.fm when a caller needs the name: before a second catalog
-	// existed, a track page could only be Last.fm's.
-	Source string
 }
 
 // Key renders the links for comparison, so that a change to any one of them
@@ -91,7 +82,7 @@ type Links struct {
 // derived URLs, a change that altered only the path would leave the previous
 // provider's link on the card.
 func (l Links) Key() string {
-	return strings.Join([]string{l.Provider, l.ProviderURL, l.ArtistSearchURL, l.TrackURL, l.ArtistURL, l.Source}, "\x00")
+	return strings.Join([]string{l.ProviderURL, l.ArtistSearchURL, l.TrackURL, l.ArtistURL}, "\x00")
 }
 
 // Activity is the SET_ACTIVITY payload sent to Discord.

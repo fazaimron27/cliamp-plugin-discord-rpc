@@ -78,13 +78,13 @@ or more than the client can reach.
 The engine in `plugin/internal/engine` is incremental: each event or timer
 callback performs one bounded host IPC operation, one HTTP fetch, or one state
 transition, then schedules a single `timer.after` for the next step. The
-artwork resolver exposes a blocking merge for tests and the guest's
-one-request-at-a-time `Lookup`, which paces MusicBrainz through the timer
-without sleeping inside a guest callback. The Discord client buffers partial
-reads, correlates replies by nonce, answers pings, tries candidate endpoints in
-small batches, and keeps backoff state across callbacks. Shutdown sends a
-bounded activity clear before closing the connection. Behavior-level details
-and failure rules live in [Behavior](behavior.md).
+artwork resolver's blocking `Resolve` drives the same `Lookup` state machine as
+the guest's one-request-at-a-time steps, with the guest pacing MusicBrainz
+through the timer without sleeping inside a guest callback. The Discord client
+buffers partial reads, correlates replies by nonce, answers pings, tries
+candidate endpoints in small batches, and keeps backoff state across callbacks.
+Shutdown sends a bounded activity clear before closing the connection.
+Behavior-level details and failure rules live in [Behavior](behavior.md).
 
 ## Repository Layout
 
@@ -149,9 +149,10 @@ The guest module under `plugin/` implements the plugin:
   `connection.go` (connect and request outcomes), `timeline.go` (anchor
   tracking), and `warnings.go` (latches).
 - `plugin/internal/artwork` resolves artwork and catalog pages. `allowlist.go`
-  validates player covers, `fetch.go` is the host HTTP seam, `resolver.go` and
-  `lookup.go` merge sources, and `lastfm.go`, `soundcloud.go`, and
-  `musicbrainz.go` implement the providers and caches.
+  validates carried artwork URLs against the host allowlist, `fetch.go` is the
+  host HTTP seam, `resolver.go` and `lookup.go` merge sources, and
+  `lastfm.go`, `soundcloud.go`, and `musicbrainz.go` implement the providers
+  and caches.
 - `plugin/internal/diagnostics` owns the identity-free record in `record.go`,
   the shared live reading in `view.go`, command reports in `commands.go`, and
   screen/tabular formatting in `render.go`.

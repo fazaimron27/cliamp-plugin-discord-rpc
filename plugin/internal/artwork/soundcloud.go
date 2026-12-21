@@ -103,6 +103,12 @@ func (r *SoundCloud) Artwork(ctx context.Context, path string) (string, error) {
 	if !ok {
 		return "", nil
 	}
+	return r.artwork(ctx, trackURL)
+}
+
+// artwork performs the lookup for an already validated SoundCloud track page,
+// so a caller holding a tracklink.Target does not parse the path again.
+func (r *SoundCloud) artwork(ctx context.Context, trackURL string) (string, error) {
 	if image, ok := r.remembered(trackURL); ok {
 		return image, nil
 	}

@@ -122,16 +122,22 @@ refusal costs only Last.fm's contribution; the resolver falls through to the
 keyless sources and reports the error beside the merged answer.
 
 **MusicBrainz and Cover Art Archive.** MusicBrainz is the keyless residue
-catalog. When no provider page covers the track and no cheaper publishable
-image exists, the plugin searches recordings by artist and title, accepts only
-scores at or above 60, prefers an exact title match and a release group on
-ties, and builds recording and artist pages from the returned identifiers.
-For an image, it asks the Cover Art Archive for the chosen release group's
-`front-500` with `HEAD`; a 2xx or redirect status means an image exists, a 404
-means no front image and is not an error, and other statuses are reported.
-The published URL is always constructed from the Cover Art Archive root, never
-taken from a redirect `Location`. MusicBrainz pages come from identifiers, not
-constructed slugs, and the track title is never linked to a search page.
+catalog. The plugin searches recordings when a catalog page is still needed and
+no carried cover already settles a track without a provider page, when a
+route-less provider still needs an exact artist link for a nonblank artist, or
+when no cheaper publishable image exists. It accepts only scores at or above
+60, prefers an exact title match and a release group on ties, and builds
+recording and artist pages from the returned identifiers. A provider track page
+always wins over the recording page. For a provider with no artist search route
+(Tidal, Yandex Music, Qobuz, NetEase, Mixcloud), an exact MusicBrainz artist
+page fills an otherwise empty artist link when the lookup searches MusicBrainz;
+a covered track makes no catalog request. For an image, the plugin asks the
+Cover Art Archive for the chosen release group's `front-500` with `HEAD`; a 2xx
+or redirect status means an image exists, a 404 means no front image and is not
+an error, and other statuses are reported. The published URL is always
+constructed from the Cover Art Archive root, never taken from a redirect
+`Location`. MusicBrainz pages come from identifiers, not constructed slugs, and
+the track title is never linked to a search page.
 
 **Fallback asset.** When every source misses, the card shows the configured
 `large_image` asset (default `cliamp`) with `large_text` (default `Cliamp`, or
@@ -147,11 +153,12 @@ complete merged answer. If a lookup finishes with no image while the track is
 still playing, it retries after 15 seconds.
 
 **Covered tracks.** A track is marked covered when the playback path identifies
-a provider page and the provider has an artist search route, and either a
-derived thumbnail or a usable player cover is already present. Covered tracks
-skip Last.fm and MusicBrainz entirely, because the provider links outrank
-catalog pages and the image is already known. A covered request whose image
-turns out to be unusable falls back to the normal merge.
+a provider page and either a derived thumbnail or a usable player cover is
+already present, independent of whether the artist is blank or the provider has
+an artist search route. Covered tracks skip Last.fm, SoundCloud, and MusicBrainz
+entirely, because the provider track page outranks catalog track pages and the
+image is already known. A covered request whose image turns out to be unusable
+falls back to the normal merge.
 
 ## Catalogs and caching
 
@@ -161,9 +168,9 @@ a Last.fm URL containing the API key.
 
 | Source | Trigger | Cached answer | TTL |
 | --- | --- | --- | --- |
-| Last.fm | API key set and track not covered | image, track page, artist page keyed on lowercase trimmed artist and title | 1 hour when an image is returned; otherwise 30 seconds |
+| Last.fm | API key set and track not covered | image, track page, artist page keyed on lowercase trimmed artist and title, with trimmed values sent to the API | 1 hour when an image is returned; otherwise 30 seconds |
 | SoundCloud | SoundCloud track path and no image yet | image keyed on the canonical track URL | 1 hour for an image; otherwise 30 seconds |
-| MusicBrainz search | not covered and pages or image still missing | recording/artist pages and release group keyed on lowercase trimmed artist and title | 1 hour when a recording match is returned; otherwise 30 seconds |
+| MusicBrainz search | not covered and a catalog page or route-less provider artist link is still needed, or no image is known | recording/artist pages and release group keyed on lowercase trimmed artist and title | 1 hour when a recording match is returned; otherwise 30 seconds |
 | Cover Art Archive | image still missing after search | front image keyed on release group id | 1 hour for an image; otherwise 30 seconds |
 
 A failed or empty answer is held on the short retry window, like a miss, so a
@@ -256,13 +263,14 @@ The second button is always `Run Cliamp in your terminal`, linking to
 carries either the custom button and the app button, or the app button alone.
 The card no longer builds a dynamic `Open in <destination>` track button; the
 title and artwork keep the track page link and the artist line keeps the artist
-link.
+link. The destination's display name is not part of the card payload.
 
 The artist link has its own precedence. No artist identifier exists in the
 pipeline, so the provider can only offer a search. The artist links to the
 provider's artist search when the playback path identified a provider with a
 confirmed search route (Spotify, YouTube, YouTube Music, SoundCloud); otherwise
-to the exact artist page a catalog supplied (Last.fm first, then MusicBrainz);
+to the exact artist page a catalog supplied (Last.fm first, then MusicBrainz,
+including the MusicBrainz artist page filled for a route-less provider);
 otherwise to a MusicBrainz artist search for the name. A blank artist leaves
 the state line unlinked. The provider search outranks an exact catalog page
 because a player using that provider should send the artist link to the same

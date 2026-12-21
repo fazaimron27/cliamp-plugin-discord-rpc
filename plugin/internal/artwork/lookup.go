@@ -1,14 +1,25 @@
 package artwork
 
-// This file holds the incremental form of the artwork merge. A Wasm guest has
-// one serialized callback budget, so it cannot run Resolve's blocking sequence
-// of requests inside one call. Begin performs the free derived step, and each
-// Step performs at most one provider request before returning; the caller
-// schedules the next Step and a pacing wait on its own timer.
+// This file holds the artwork merge and its incremental driver. A Wasm guest
+// has one serialized callback budget, so it cannot run Resolve's blocking
+// sequence of requests inside one call. Begin performs the free derived step,
+// and each Step performs at most one provider request before returning; the
+// caller schedules the next Step and a pacing wait on its own timer.
+//
+// The merge is per field rather than per source: the image comes from the
+// first of the derived thumbnail, the carried cover, SoundCloud, Last.fm and
+// MusicBrainz that has one. Catalog pages come from the first of Last.fm and
+// MusicBrainz that has them, while a provider track page always outranks a
+// catalog track page. A provider artist search outranks a catalog artist page,
+// but MusicBrainz may still fill the exact artist page when the provider has
+// no artist search for a nonblank artist. The blocking Resolve drives this
+// same state machine, so both callers share one merge and one set of cost
+// rules.
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
@@ -30,13 +41,15 @@ type Lookup struct {
 	resolver Resolver
 	request  Request
 	stage    int
+	target   tracklink.Target
 
-	info            TrackInfo
-	hasImage        bool
-	hasProviderPage bool
-	playerImage     string
-	match           Match
-	failures        []error
+	info              TrackInfo
+	hasDerived        bool
+	hasProviderPage   bool
+	hasProviderArtist bool
+	playerImage       string
+	match             Match
+	failures          []error
 }
 
 const (
@@ -49,13 +62,20 @@ const (
 )
 
 // Begin starts a lookup and performs the one source that needs no request.
-// A derived image is reported at once, matching the staged Resolve path.
+// A derived image is reported at once, matching the staged Resolve path. A
+// Covered request whose image is present finishes here with no network step;
+// one whose image is unusable falls through to the normal merge.
 func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 	lookup := &Lookup{resolver: r, request: request}
-	image, hasImage := r.derived(request.Path)
+	if request.Target != nil {
+		lookup.target = *request.Target
+	} else {
+		lookup.target = tracklink.Resolve(request.Path)
+	}
+	image, hasDerived := r.derived(request.Path, lookup.target)
 
 	if request.Covered {
-		if !hasImage {
+		if !hasDerived {
 			image = artworkURL(request.AlbumArtURL)
 		}
 		if image != "" {
@@ -65,12 +85,15 @@ func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 		}
 	}
 
-	lookup.hasImage = hasImage
-	if hasImage {
+	lookup.hasDerived = hasDerived
+	if hasDerived {
 		lookup.info.Image = image
 	}
-	_, lookup.hasProviderPage = tracklink.Find(request.Path)
-	if hasImage {
+	lookup.hasProviderPage = lookup.target.HasLink
+	if lookup.hasProviderPage {
+		_, lookup.hasProviderArtist = lookup.target.Link.ArtistSearch(request.Artist)
+	}
+	if hasDerived {
 		return lookup, StepResult{Report: true, Info: lookup.info}
 	}
 	return lookup, StepResult{}
@@ -79,7 +102,12 @@ func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 // Step advances the lookup to its next network-capable source and returns.
 // One call makes at most one HTTP request and never sleeps.
 func (l *Lookup) Step() StepResult {
-	ctx := context.Background()
+	return l.step(context.Background())
+}
+
+// step is the context-aware form Step and Resolve share, so a blocking caller
+// cancels in-flight requests while the guest keeps the background context.
+func (l *Lookup) step(ctx context.Context) StepResult {
 	for {
 		switch l.stage {
 		case stageLastFM:
@@ -91,7 +119,7 @@ func (l *Lookup) Step() StepResult {
 			if err != nil {
 				l.failures = append(l.failures, err)
 			}
-			l.info.TrackURL, l.info.ArtistURL, l.info.Source = lastFM.TrackURL, lastFM.ArtistURL, lastFM.Source
+			l.info.TrackURL, l.info.ArtistURL = lastFM.TrackURL, lastFM.ArtistURL
 			if l.info.Image == "" {
 				l.info.Image = lastFM.Image
 			}
@@ -99,10 +127,10 @@ func (l *Lookup) Step() StepResult {
 
 		case stagePlayer:
 			l.stage = stageSoundCloud
-			if l.hasImage {
+			if l.hasDerived {
 				continue
 			}
-			l.playerImage = l.resolver.playerImage(ctx, l.request)
+			l.playerImage = artworkURL(l.request.AlbumArtURL)
 			if l.playerImage != "" {
 				l.info.Image = l.playerImage
 			}
@@ -110,10 +138,14 @@ func (l *Lookup) Step() StepResult {
 
 		case stageSoundCloud:
 			l.stage = stageMusicBrainzSearch
-			if l.hasImage || l.playerImage != "" || l.resolver.SoundCloud == nil {
+			if l.hasDerived || l.playerImage != "" || l.resolver.SoundCloud == nil {
 				continue
 			}
-			cover, err := l.resolver.SoundCloud.Artwork(ctx, l.request.Path)
+			trackURL, ok := l.target.Link.SoundCloudTrack()
+			if !ok {
+				continue
+			}
+			cover, err := l.resolver.SoundCloud.artwork(ctx, trackURL)
 			if err != nil {
 				l.failures = append(l.failures, err)
 			} else if cover != "" {
@@ -127,7 +159,7 @@ func (l *Lookup) Step() StepResult {
 				continue
 			}
 			if l.resolver.MusicBrainz == nil {
-				l.stage = stageMusicBrainzCover
+				l.stage = stageDone
 				continue
 			}
 			if wait := l.resolver.MusicBrainz.PaceWait(); wait > 0 {
@@ -138,15 +170,7 @@ func (l *Lookup) Step() StepResult {
 				l.failures = append(l.failures, err)
 			}
 			l.match = match
-			if !l.hasProviderPage {
-				if l.info.TrackURL == "" && match.TrackURL != "" {
-					l.info.TrackURL = match.TrackURL
-					l.info.Source = SourceMusicBrainz
-				}
-				if l.info.ArtistURL == "" {
-					l.info.ArtistURL = match.ArtistURL
-				}
-			}
+			l.applyMatch(match)
 			l.stage = stageMusicBrainzCover
 			return StepResult{}
 
@@ -173,8 +197,34 @@ func (l *Lookup) Step() StepResult {
 	}
 }
 
-// needPages applies the resolver's page rule to the incrementally known fields.
+// needPages applies the merge's page rule to the incrementally known fields.
+// Without a provider page it keeps the existing residue rule, including the
+// player-image short circuit. With a provider page the provider track page
+// already wins, so the only missing page worth searching for is an exact
+// artist page for a route-less provider when the artist is nonblank.
 func (l *Lookup) needPages() bool {
-	return !l.hasProviderPage && l.playerImage == "" &&
-		(l.info.TrackURL == "" || l.info.ArtistURL == "")
+	if l.hasProviderPage {
+		return !l.hasProviderArtist && strings.TrimSpace(l.request.Artist) != "" &&
+			l.info.ArtistURL == ""
+	}
+	return l.playerImage == "" && (l.info.TrackURL == "" || l.info.ArtistURL == "")
+}
+
+// applyMatch merges a MusicBrainz answer without displacing a provider track
+// page or a provider artist search. When the provider page has no artist search
+// route, an exact artist page still fills an empty artist link. An empty field
+// in match changes nothing.
+func (l *Lookup) applyMatch(match Match) {
+	if l.hasProviderPage {
+		if !l.hasProviderArtist && l.info.ArtistURL == "" {
+			l.info.ArtistURL = match.ArtistURL
+		}
+		return
+	}
+	if l.info.TrackURL == "" {
+		l.info.TrackURL = match.TrackURL
+	}
+	if l.info.ArtistURL == "" {
+		l.info.ArtistURL = match.ArtistURL
+	}
 }

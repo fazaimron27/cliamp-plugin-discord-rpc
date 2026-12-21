@@ -1,7 +1,7 @@
 package artwork
 
 // This file tests the merge that decides which source supplies each field of a
-// track's  The rule under test is that the image is the first source
+// track's artwork. The rule under test is that the image is the first source
 // with one, while the track and artist pages come from the first catalog that
 // has them: a source that wins the image must not take the pages with it, and a
 // provider page must not be displaced by a catalog's.
@@ -55,9 +55,6 @@ func TestResolverAlwaysTakesThePagesFromLastFM(t *testing.T) {
 	if info.ArtistURL != "https://www.last.fm/music/A" {
 		t.Errorf("ArtistURL = %q; want the Last.fm artist page", info.ArtistURL)
 	}
-	if info.Source != SourceLastFM {
-		t.Errorf("Source = %q; want %q for the Last.fm page", info.Source, SourceLastFM)
-	}
 }
 
 // TestResolverWithoutASourceIsEmpty keeps the seam honest: a resolver with
@@ -106,7 +103,10 @@ func TestResolverDerivedTierDoesNotMoveTheLinks(t *testing.T) {
 	body := `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"},"album":{"image":[{"#text":"https://img/lastfm.jpg"}]}}}`
 	request := Request{Path: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Artist: "A", Title: "T"}
 
-	without, err := finalAnswer(context.Background(), Resolver{LastFM: lastFMReturning(t, body)}, request)
+	without, err := finalAnswer(context.Background(), Resolver{
+		Derived: func(string) (string, bool) { return "", false },
+		LastFM:  lastFMReturning(t, body),
+	}, request)
 	if err != nil {
 		t.Fatalf("Resolve() without a derived source error = %v", err)
 	}
@@ -135,7 +135,6 @@ func TestResolverDerivedTierShortCircuitsThePlayer(t *testing.T) {
 		Derived: func(string) (string, bool) {
 			return "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", true
 		},
-		Player: &Player{},
 		LastFM: NewLastFM(""),
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{
@@ -160,7 +159,6 @@ func TestResolverDerivedTierShortCircuitsThePlayer(t *testing.T) {
 // Last.fm request was issued; there is no second thing to assert.
 func TestResolverPlayerImageDoesNotShadowTheLinks(t *testing.T) {
 	resolver := Resolver{
-		Player: &Player{},
 		LastFM: lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`),
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{Path: "spotify:track:abc", Artist: "A", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"})
@@ -192,7 +190,6 @@ func TestResolverPlayerImageSurvivesALastFMFailure(t *testing.T) {
 	lastfm := NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client())))
 
 	resolver := Resolver{
-		Player: &Player{},
 		LastFM: lastfm,
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{Path: "spotify:track:abc", Artist: "A", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"})
@@ -224,7 +221,6 @@ func TestResolverIsUngatedByTheAPIKey(t *testing.T) {
 	}
 
 	player := Resolver{
-		Player: &Player{},
 		LastFM: NewLastFM(""),
 	}
 	info, err = finalAnswer(context.Background(), player, request)
@@ -303,7 +299,6 @@ func TestResolverReportsTheDerivedThumbnailBeforeAskingLastFM(t *testing.T) {
 func TestResolverReportsOnceWhenNoSourceIsFree(t *testing.T) {
 	reports := 0
 	resolver := Resolver{
-		Player: &Player{},
 		LastFM: lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`),
 	}
 	resolver.Resolve(context.Background(), Request{Path: "spotify:track:abc", Artist: "A", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"}, func(TrackInfo, error) {
@@ -328,9 +323,11 @@ func TestResolverCoveredSkipsLastFMAndUsesTheSnapshotCover(t *testing.T) {
 	}))
 	defer server.Close()
 
+	musicBrainz, _, musicBrainzRequests := musicBrainzResidue(t)
 	reports := 0
 	resolver := Resolver{
-		LastFM: NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client()))),
+		LastFM:      NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client()))),
+		MusicBrainz: musicBrainz,
 	}
 	resolver.Resolve(context.Background(), Request{
 		Path:        "spotify:track:abc",
@@ -352,6 +349,9 @@ func TestResolverCoveredSkipsLastFMAndUsesTheSnapshotCover(t *testing.T) {
 	})
 	if requests != 0 {
 		t.Errorf("Last.fm requests = %d; want 0 for a covered track", requests)
+	}
+	if *musicBrainzRequests != 0 {
+		t.Errorf("MusicBrainz requests = %d; want 0 for a covered track", *musicBrainzRequests)
 	}
 	if reports != 1 {
 		t.Errorf("reports = %d; want 1", reports)
@@ -466,8 +466,7 @@ func musicBrainzResidue(t *testing.T) (resolver *MusicBrainz, baseURL string, re
 
 // A track no provider page covers is the residue this lookup exists for: a
 // keyless install gets the recording and artist pages and an album-level cover
-// from one search and one cover check, and the answer names MusicBrainz as the
-// source of those pages.
+// from one search and one cover check.
 func TestResolverUsesMusicBrainzForAKeylessResidueTrack(t *testing.T) {
 	musicBrainz, baseURL, requests := musicBrainzResidue(t)
 	resolver := Resolver{
@@ -489,9 +488,6 @@ func TestResolverUsesMusicBrainzForAKeylessResidueTrack(t *testing.T) {
 	wantCover := baseURL + "/release-group/00000000-0000-0000-0000-000000000006/front-500"
 	if info.Image != wantCover {
 		t.Errorf("Image = %q; want %q", info.Image, wantCover)
-	}
-	if info.Source != SourceMusicBrainz {
-		t.Errorf("Source = %q; want %q", info.Source, SourceMusicBrainz)
 	}
 	if *requests != 2 {
 		t.Errorf("requests = %d; want one search and one cover check", *requests)
@@ -528,9 +524,6 @@ func TestResolverFallsThroughToMusicBrainzWhenLastFMFails(t *testing.T) {
 	if info.Image != baseURL+"/release-group/00000000-0000-0000-0000-000000000006/front-500" {
 		t.Errorf("Image = %q; want the MusicBrainz cover", info.Image)
 	}
-	if info.Source != SourceMusicBrainz {
-		t.Errorf("Source = %q; want %q", info.Source, SourceMusicBrainz)
-	}
 	if *requests != 2 {
 		t.Errorf("requests = %d; want the fallback lookup to run", *requests)
 	}
@@ -566,7 +559,6 @@ func TestResolverSkipsMusicBrainzWhenTheCardIsAlreadyComplete(t *testing.T) {
 	t.Run("the player supplied the cover", func(t *testing.T) {
 		musicBrainz, _, requests := musicBrainzResidue(t)
 		resolver := Resolver{
-			Player:      &Player{},
 			LastFM:      NewLastFM(""),
 			MusicBrainz: musicBrainz,
 		}
@@ -602,7 +594,7 @@ func TestResolverDoesNotDisplaceAProviderPageWithMusicBrainz(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
-	if info.TrackURL != "" || info.ArtistURL != "" || info.Source != "" {
+	if info.TrackURL != "" || info.ArtistURL != "" {
 		t.Errorf("links = %+v; want the provider's pages untouched", info)
 	}
 	if info.Image != baseURL+"/release-group/00000000-0000-0000-0000-000000000006/front-500" {
@@ -610,6 +602,50 @@ func TestResolverDoesNotDisplaceAProviderPageWithMusicBrainz(t *testing.T) {
 	}
 	if *requests != 2 {
 		t.Errorf("requests = %d; want the cover lookup", *requests)
+	}
+}
+
+// Exact MusicBrainz artist pages are available for provider tracks whose
+// provider has no artist search route, while the provider track page still
+// wins over the recording page MusicBrainz also returned.
+func TestResolverFillsMusicBrainzArtistPageForRouteLessProvider(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+	}{
+		{"Tidal", "tidal://track/123456789"},
+		{"Yandex Music", "yandex:track:12345678"},
+		{"Qobuz", "qobuz://track/123456789"},
+		{"NetEase", "https://music.163.com/#/song?id=17241424"},
+		{"Mixcloud", "https://www.mixcloud.com/artist/show"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			musicBrainz, baseURL, requests := musicBrainzResidue(t)
+			resolver := Resolver{
+				LastFM:      NewLastFM(""),
+				MusicBrainz: musicBrainz,
+			}
+			info, err := finalAnswer(context.Background(), resolver, Request{
+				Path: testCase.path, Artist: "A", Title: "T",
+			})
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			if info.TrackURL != "" {
+				t.Errorf("TrackURL = %q; want the provider track page to win", info.TrackURL)
+			}
+			if info.ArtistURL != "https://musicbrainz.org/artist/00000000-0000-0000-0000-000000000004" {
+				t.Errorf("ArtistURL = %q; want the MusicBrainz artist page", info.ArtistURL)
+			}
+			wantCover := baseURL + "/release-group/00000000-0000-0000-0000-000000000006/front-500"
+			if info.Image != wantCover {
+				t.Errorf("Image = %q; want %q", info.Image, wantCover)
+			}
+			if *requests != 2 {
+				t.Errorf("requests = %d; want one search and one cover check", *requests)
+			}
+		})
 	}
 }
 
@@ -726,7 +762,6 @@ func TestResolverDoesNotAskSoundCloudWhenThePlayerSuppliedTheCover(t *testing.T)
 	soundCloud, requests := soundCloudAnswering(t, http.StatusOK,
 		`{"thumbnail_url":"https://i1.sndcdn.com/artworks-document-t500x500.jpg"}`)
 	resolver := Resolver{
-		Player:     &Player{},
 		LastFM:     NewLastFM(""),
 		SoundCloud: soundCloud,
 	}

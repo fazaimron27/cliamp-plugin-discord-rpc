@@ -1,15 +1,14 @@
 package artwork
 
-// This file tests the two rules that decide whether the snapshot cover may be
+// This file tests the two rules that decide whether a carried cover may be
 // published: the URL must be on a host known to serve public artwork, and the
 // allowlist is exact rather than a suffix match.
 
 import (
-	"context"
 	"testing"
 )
 
-func TestPlayerAcceptsAnAllowlistedHost(t *testing.T) {
+func TestArtworkURLAcceptsAnAllowlistedHost(t *testing.T) {
 	urls := []string{
 		"https://i.scdn.co/image/ab67616d0000b273",
 		"https://thumbnailer.mixcloud.com/unsafe/600x600/extaudio/1/a/6/1/x.jpg",
@@ -17,16 +16,14 @@ func TestPlayerAcceptsAnAllowlistedHost(t *testing.T) {
 		"https://i4.sndcdn.com/artworks-abc-t500x500.jpg",
 		"https://I.SCDN.CO/image/ab67616d0000b273",
 	}
-	player := &Player{}
 	for _, url := range urls {
-		info := player.Resolve(context.Background(), Request{Path: "spotify:track:abc", AlbumArtURL: url})
-		if info.Image != url {
-			t.Errorf("Resolve() Image = %q; want %q", info.Image, url)
+		if got := artworkURL(url); got != url {
+			t.Errorf("artworkURL(%q) = %q; want the original URL", url, got)
 		}
 	}
 }
 
-func TestPlayerRefusesEveryUnpublishableURL(t *testing.T) {
+func TestArtworkURLRefusesEveryUnpublishableURL(t *testing.T) {
 	urls := []string{
 		"",
 		"   ",
@@ -44,11 +41,12 @@ func TestPlayerRefusesEveryUnpublishableURL(t *testing.T) {
 		"https://artwork.ibroadcast.com/artwork/1234-300",
 		"not a url at all",
 	}
-	player := &Player{}
 	for _, url := range urls {
-		info := player.Resolve(context.Background(), Request{Path: "spotify:track:abc", AlbumArtURL: url})
-		if info.Image != "" {
-			t.Errorf("Resolve() published %q for %q; want an empty image", info.Image, url)
+		if got := artworkURL(url); got != "" {
+			t.Errorf("artworkURL(%q) = %q; want an empty image", url, got)
+		}
+		if Usable(url) {
+			t.Errorf("Usable(%q) = true; want false", url)
 		}
 	}
 }

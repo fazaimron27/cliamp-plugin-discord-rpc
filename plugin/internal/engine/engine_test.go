@@ -558,12 +558,12 @@ func TestEnginePublishesCliampPluginProviderTrackLink(t *testing.T) {
 		Duration:    240, Position: 30,
 	}
 	engine.UpdateState(state, false, now)
-	tickUntilPublishes(t, engine, host, &now, &results, 2)
+	tickUntilPublishes(t, engine, host, &now, &results, 1)
 
-	if len(host.sets) != 2 {
-		t.Fatalf("SET_ACTIVITY frames = %d, want the initial card and artwork update", len(host.sets))
+	if len(host.sets) != 1 {
+		t.Fatalf("SET_ACTIVITY frames = %d, want one covered card", len(host.sets))
 	}
-	updated := host.sets[1]
+	updated := host.sets[0]
 	for _, wanted := range []string{
 		"https://tidal.com/browse/track/123456789",
 		"https://resources.tidal.com/images/1b2c3d4e/640x640.jpg",
@@ -574,6 +574,89 @@ func TestEnginePublishesCliampPluginProviderTrackLink(t *testing.T) {
 	}
 	if len(host.fetches) != 0 {
 		t.Fatalf("fetches = %d, want none for a track with provider page and cover", len(host.fetches))
+	}
+}
+
+// Covered provider tracks finish in Begin without asking either catalog, even
+// when the artist is blank or the provider has no artist search route. A
+// derived thumbnail counts as the usable image just like a carried cover.
+func TestEngineCoveredProviderTrackSkipsCatalogRequests(t *testing.T) {
+	const cover = "https://i.scdn.co/image/x"
+	const thumbnail = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
+	cases := []struct {
+		name        string
+		path        string
+		artist      string
+		cover       string
+		providerURL string
+		wantImage   string
+	}{
+		{
+			name:        "Spotify with artist",
+			path:        "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+			artist:      "Artist",
+			cover:       cover,
+			providerURL: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+			wantImage:   cover,
+		},
+		{
+			name:        "Spotify with blank artist",
+			path:        "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+			artist:      "",
+			cover:       cover,
+			providerURL: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+			wantImage:   cover,
+		},
+		{
+			name:        "Tidal route-less provider with artist",
+			path:        "tidal://track/123456789",
+			artist:      "Artist",
+			cover:       cover,
+			providerURL: "https://tidal.com/browse/track/123456789",
+			wantImage:   cover,
+		},
+		{
+			name:        "Tidal route-less provider with blank artist",
+			path:        "tidal://track/123456789",
+			artist:      "",
+			cover:       cover,
+			providerURL: "https://tidal.com/browse/track/123456789",
+			wantImage:   cover,
+		},
+		{
+			name:        "YouTube derived thumbnail with blank artist",
+			path:        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+			artist:      "",
+			providerURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+			wantImage:   thumbnail,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			host := newFakeHost()
+			now := time.Unix(1000, 0)
+			var results []PublishResult
+			engine := newTestEngine(host, Config{LastFMAPIKey: "key"}, &now, &results)
+			state := coveredState()
+			state.Path = testCase.path
+			state.Artist = testCase.artist
+			state.AlbumArtURL = testCase.cover
+			engine.UpdateState(state, false, now)
+			tickUntilPublishes(t, engine, host, &now, &results, 1)
+			for i := 0; i < 3; i++ {
+				now = now.Add(time.Second)
+				engine.OnTimer(now)
+			}
+			if len(host.fetches) != 0 {
+				t.Fatalf("covered track made %d catalog requests: %+v", len(host.fetches), host.fetches)
+			}
+			if !strings.Contains(host.sets[0], testCase.providerURL) {
+				t.Errorf("SET_ACTIVITY missing provider URL %q: %s", testCase.providerURL, host.sets[0])
+			}
+			if !strings.Contains(host.sets[0], testCase.wantImage) {
+				t.Errorf("SET_ACTIVITY missing image %q: %s", testCase.wantImage, host.sets[0])
+			}
+		})
 	}
 }
 
