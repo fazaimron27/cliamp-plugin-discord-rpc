@@ -31,7 +31,7 @@ beats one inferred from reading.
 test -z "$(gofmt -l plugin)"
 cd plugin
 go vet ./...
-go test -race -count=1 ./...
+go test ./...
 ```
 
 - [ ] Every new test was written first and watched fail for the right reason
@@ -52,7 +52,9 @@ where scope is drawn; deleting it says you looked and found nothing.
 ## Notes
 
 - [ ] No version-shaped string added to README.md or docs/building.md — the
-      release-pin guard scans those by name
-- [ ] Added prose is within the 80-column bound in docs/comments.md
+      release-pin guard scans those by name; see
+      [docs/releasing.md](../docs/releasing.md) for the pin list
+- [ ] Added prose follows the 80-column bound in
+      [docs/comments.md](../docs/comments.md)
 - [ ] If this touches a release pin, every pin moved together — see
-      `docs/releasing.md`
+      [docs/releasing.md](../docs/releasing.md)

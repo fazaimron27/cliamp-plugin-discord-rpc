@@ -1,25 +1,24 @@
 # Migrating to 3.0
 
-3.0 ships only the daemonless WebAssembly plugin. The plugin reads Cliamp's
-playback events, talks to Discord through Cliamp's permission-gated local IPC
-byte stream, and fetches optional artwork through Cliamp's `http` service. There
-is no `cliamp-rpcd` daemon, native binary, systemd unit, launchd agent, or logon
-task to run.
+3.0 ships only the WebAssembly plugin. It reads Cliamp's playback events,
+talks to Discord through Cliamp's permission-gated local IPC byte stream, and
+fetches optional artwork through Cliamp's `http` service. There is no
+`cliamp-rpcd` daemon, native binary, systemd unit, launchd agent, or logon task
+to run.
 
-This guide is for anyone upgrading from the 2.x line, before you delete an
+This guide is for anyone upgrading from the 2.x line, before deleting an
 existing daemon installation. A fresh install can follow the
 [README](../README.md#install-the-plugin) instead.
 
 ## Who this affects
 
-- **You run `cliamp-rpcd` or its user service.** That daemon and the plugin's
-  retained-snapshot fallback are removed in 3.0. The plugin now owns Discord IPC
+- **You run `cliamp-rpcd` or its user service.** That daemon and its
+  retained-snapshot fallback are removed in 3.0. The plugin owns Discord IPC
   directly inside Cliamp.
 - **Your Cliamp is older than `v3.1.0`.** Cliamp v3.1.0 or newer is required:
-  it is the first release that accepts the manifest's `ipc:` permissions and
-  provides the plugin local IPC host service. Older Cliamp builds reject the
-  manifest before loading it. Stay on the historical `v2.2.0` release line for
-  those hosts.
+  it provides plugin local IPC and accepts the manifest's `ipc:` permissions.
+  Older Cliamp builds reject the manifest before loading it. Stay on the
+  historical `v2.2.0` release line for those hosts.
 - **You run Cliamp 2.x or Cliamp's Lua plugin.** They are not supported in 3.0.
 - **Your scripts call `cliamp-rpcd --update`, `--upgrade`, `--check`, or
   `--preflight`.** Those commands are gone. Update the plugin through Cliamp
@@ -42,7 +41,7 @@ existing daemon installation. A fresh install can follow the
    keeps the same ID, `discord-rpc`, and the same commands, keys, fields, and
    events in 3.0.
 
-3. Keep Discord's desktop client running and signed in. Discord in a web
+3. Keep the Discord desktop client running and signed in. Discord in a web
    browser does not expose the local IPC socket or named pipe.
 
 ## Upgrade steps
@@ -56,16 +55,18 @@ cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc@v3.0.0
 Cliamp downloads `discord-rpc.wasm` and shows its SHA-256 and declared
 permissions. The manifest asks for `keymap`, `ui`, `http`, and the exact
 `ipc:<pattern>` grants for Discord's runtime and temp locations, including
-Flatpak and Snap subdirectories and the Windows named-pipe pattern.
+Flatpak and Snap subdirectories and the Windows named-pipe pattern. The README's
+[Install the plugin](../README.md#install-the-plugin) section has the full
+permission summary.
 
 ### 2. Approve the high-risk `ipc:` permissions
 
 Local IPC is a raw byte stream, so Cliamp treats `ipc:<pattern>` as high risk
 and lists every exact manifest pattern before approval. The artifact changes in
-3.0 because the plugin now owns Discord IPC instead of handing snapshots to the
-daemon, so a plugin that was already trusted under 2.x needs fresh approval even
-though the permission list is unchanged. Approve the prompt, or re-approve an
-already installed copy with:
+3.0 because the plugin owns Discord IPC instead of handing snapshots to the
+daemon, so a plugin already trusted under 2.x needs fresh approval even though
+the permission list is unchanged. Approve the prompt, or re-approve an installed
+copy with:
 
 ```sh
 cliamp plugins trust discord-rpc
@@ -77,7 +78,7 @@ The manifest permission always includes the `ipc:` prefix.
 
 Approval and the user allowlist are two separate checks. Add a matching entry
 under `[plugins]` in `~/.config/cliamp/config.toml`, merging it with any
-existing `[plugins]` section:
+existing `[plugins]` section. The Linux entry is:
 
 ```toml
 [plugins]
@@ -85,15 +86,11 @@ allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]
 ```
 
 `allowed_ipc` entries are path patterns and do **not** take the manifest's
-`ipc:` prefix. Use the pattern for your platform:
-
-- Linux: `"$XDG_RUNTIME_DIR/discord-ipc-*"`
-- macOS: `"$TMPDIR/discord-ipc-*"`
-- Windows TOML literal string: `'\\.\pipe\discord-ipc-*'`
-
-For a Flatpak, Snap, or other nested Discord layout, use the matching pattern
-from the approval prompt without its `ipc:` prefix, for example
-`"$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-*"`.
+`ipc:` prefix. Use macOS `"$TMPDIR/discord-ipc-*"`, the Windows TOML literal
+string `'\\.\pipe\discord-ipc-*'`, or the matching Flatpak, Snap, or nested
+Discord pattern from the approval prompt without its `ipc:` prefix. See
+[Install the plugin](../README.md#install-the-plugin) for the platform table
+and nested-layout example.
 
 Cliamp reads `allowed_ipc` only at startup. Fully quit and restart Cliamp after
 editing `config.toml`; `cliamp plugins reload` does not reload the allowlist.
@@ -101,7 +98,7 @@ editing `config.toml`; `cliamp plugins reload` does not reload the allowlist.
 ### 4. Restart and verify
 
 Quit Cliamp completely, start it again, and play a track. The first successful
-publish logs `Broadcasting to Discord: Artist - Track` (with the album in
+publish shows `Broadcasting to Discord: Artist - Track` (with the album in
 parentheses when present) in Cliamp's status line. Verify from the plugin:
 
 ```sh
@@ -110,7 +107,8 @@ cliamp plugins call discord-rpc check
 ```
 
 `check` should report `status ok`, `snapshot ok`, and `result ok`. If you need
-the plugin log, run `cliamp plugins logs discord-rpc`.
+the plugin log, run `cliamp plugins logs discord-rpc`. For general failures,
+see the README's [troubleshooting section](../README.md#troubleshooting).
 
 ### 5. Remove the old daemon
 
@@ -161,7 +159,7 @@ configuration, and playback state alone. Delete the legacy
 | `connect to Discord: ...` in the plugin log | Discord is not running, is signed out, or uses a different user session or endpoint | Start the Discord desktop client, check that its socket or named pipe exists, and keep the plugin running so it reconnects |
 | Discord shows nothing while `check` reports `result ok` | Discord started after Cliamp, or the card is hidden | The plugin reconnects on its own; press `Alt+D` if presence is hidden and `Alt+S` to inspect the diagnostics screen |
 | `cliamp-rpcd: command not found` or a script still calls it | The daemon was removed | Update the plugin through `cliamp plugins update discord-rpc` and remove the old service using the cleanup steps above |
-| Activity disappears on pause or stop | Expected behavior | 3.0 clears the card when playback is not playing, just as 2.2 did |
+| Activity disappears on pause or stop | Expected behavior | 3.0 clears the card when playback is not playing, matching the 2.2 behavior |
 
 ## Staying on 2.2 deliberately
 

@@ -1,15 +1,10 @@
 # Comment convention
 
-This repository writes comments in one voice, and this document is that voice
-written down. It exists because nothing else could: `gofmt` guarantees layout
-and never rewrites a comment, while `go vet` and `go test` read code rather
-than prose. With no written rule the last author decides, and the result is a
-file that reads one way at the top and another further down.
-
-Since the daemon and its automated style guard were retired, this convention is
-kept by review over `plugin/`. There is no syntax-tree check that enforces it
-today; the rules below are what reviewers hold the line on. Parts that no
-parser can judge are stated explicitly for that reason.
+This repository writes Go comments in one voice, and this document records
+that voice. `gofmt` guarantees layout and never rewrites a comment, while
+`go vet` and `go test` read code rather than prose, so the rules below are
+kept by review over `plugin/`. They are stated explicitly so a reviewer and a
+contributor can hold the same line.
 
 ## The shape of a file
 
@@ -19,9 +14,9 @@ directly below the `package` clause:
 ```go
 package main
 
-// This file wires the ABI handler to Cliamp's host: it dispatches events,
-// commands, keys, and timers to the engine and adapts the host services the
-// plugin reads and writes.
+// This file adapts Cliamp's host services to the plugin's interfaces: raw
+// local IPC bytes, HTTP artwork fetches, logging, timers, live state reads,
+// diagnostics storage, the presence store, and engine configuration.
 ```
 
 The comment goes below the clause rather than above it, and the placement is
@@ -43,9 +38,9 @@ be lost, and a change that drops a reason has broken this convention rather than
 applied it. A comment lifted out of a body has two places to go.
 
 **Into the doc comment of the declaration it explains**, when the reasoning
-belongs to one function. This is where most of it goes, and where it reads best:
+belongs to one function. This is where most of it goes and where it reads best:
 the doc comment is what `go doc` prints and what an editor shows on hover, so a
-reader asking what `UpdateState` does gets the things that make it subtle along
+reader asking what `SetHidden` does gets the things that make it subtle along
 with the signature.
 
 ```go
@@ -59,11 +54,6 @@ whole file depends on — an ordering two functions must not break, a state
 machine they share, the reason a field is absent. A file-wide invariant is not
 about any single line, and the header is the only place left that is not inside
 a body.
-
-The tradeoff is worth naming: an invariant in the header sits further from the
-code it governs than it used to, so someone changing one function may not look
-up. What pays for it is having every invariant in one place, in the order the
-code reads, rather than scattered at whichever points happened to need them.
 
 ## The rest of the voice
 
@@ -87,10 +77,10 @@ interface are not: the interface's own comment introduces them, and Discord's
 payload schema is the case this repository hits.
 
 **A grouped `const` or `var` block is documented once for the block, or once per
-spec.** Both forms are in the tree and both are accepted, which is the point:
-some files document a block with one comment above it, and others comment each
-spec inside the block and leave the block itself bare. A block comment speaks
-for every name under it, so it is not read as any one name's opening words.
+spec.** Both forms are in the tree and both are accepted: some files document a
+block with one comment above it, and others comment each spec inside the block
+and leave the block itself bare. A block comment speaks for every name under
+it, so it is not read as any one name's opening words.
 
 **Comment prose fits 80 columns**, counted from the marker rather than from the
 line's start, so an indented comment is held to the same width as a top-level
@@ -133,26 +123,26 @@ in it:
 - **A comment on a struct field is not a declaration comment.** Fields are
   documented in the shape that suits the struct.
 
-## What review does not replace
+## What review catches
 
-These are stated so a reviewer can hold the line a guard cannot:
+These points are stated so a reviewer can hold the line:
 
-- **Whether reasoning was actually relocated.** A body emptied by deleting its
-  comments passes a structural check, and is the failure mode this document
-  exists to name. When removing a body comment, move its reason to the doc
-  comment or file header instead of dropping it.
+- **Whether reasoning was relocated.** A body emptied by deleting its comments
+  is the failure mode this document exists to name. When removing a body
+  comment, move its reason to the doc comment or file header instead of dropping
+  it.
 - **The period and capitalisation rules.** A comment ending in a URL or code
   fragment legitimately has no period, and telling those apart from an
   unfinished sentence means reading the comment.
 - **Comment density.** Density varies legitimately and should. A file that owns
-  a subtlety — the liveness rules for the event subscription, the timeline
-  anchor — carries more explanation than one that translates a payload, and
-  flattening that difference would cost exactly the reasoning worth keeping.
+  a subtlety — the liveness rules for event handling, the timeline anchor —
+  carries more explanation than one that translates a payload, and flattening
+  that difference would cost exactly the reasoning worth keeping.
 
 ## Scope
 
-The convention covers the Go files under `plugin/` by review. Nothing enforces
-it automatically after the daemon module's guard was removed.
+The convention covers the Go files under `plugin/` and is kept by review; no
+automated syntax-tree check runs over it.
 
 - **Go under `plugin/`** follows the rules above: purpose comment after the
   package clause, no body comments, package and exported declaration docs, and

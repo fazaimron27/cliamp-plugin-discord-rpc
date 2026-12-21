@@ -1,6 +1,6 @@
 # Third-party notices
 
-The plugin talks to three external services. It vendors neither their code nor
+The plugin talks to four external services. It vendors neither their code nor
 their data; this file records what each service supplies, how the plugin uses
 it, and the terms it is used under.
 
@@ -43,9 +43,9 @@ Optional. Used only when `plugins.discord-rpc.lastfm_api_key` is configured.
 - The plugin reads the track's image and public page URLs from
   `track.getInfo`; it keeps them only in its process cache and publishes links,
   not copies of the data. The plugin does not scrobble.
-- Since 1 December 2026 Last.fm requires the key's owner to have an active Pro
-  subscription for non-scrobbling methods. The plugin falls through to the
-  keyless sources when the key is refused.
+- Last.fm requires the key's owner to have an active Pro subscription for
+  non-scrobbling methods such as `track.getInfo`. A refused key falls through to
+  the keyless sources.
 
 ## SoundCloud
 
@@ -59,7 +59,7 @@ image.
 - The document is requested once per track, with a descriptive `User-Agent`,
   and cached for an hour; an answer without a thumbnail is retried after 30
   seconds. Only a SoundCloud track page is requested.
-- The image URL is accepted only on `i1`-`i4.sndcdn.com`, and Discord's image
-  proxy fetches the bytes.
+- The image URL is accepted only on `i1.sndcdn.com` through
+  `i4.sndcdn.com`, and Discord's image proxy fetches the bytes.
 - Terms: <https://soundcloud.com/terms-of-use> and
   <https://developers.soundcloud.com/docs/api/terms-of-use>.

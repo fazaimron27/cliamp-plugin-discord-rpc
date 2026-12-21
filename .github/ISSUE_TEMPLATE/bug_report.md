@@ -8,14 +8,8 @@ assignees: ""
 
 ## Description
 
-<!-- What is wrong, and what you saw instead. Name the file and line if you have them. -->
-
-## Root cause
-
-<!--
-Optional. Fill this in if you traced the failure. A report with no cause is still
-useful — delete this section rather than guessing at one.
--->
+<!-- Where the problem shows up, and what you saw instead. Name the file and line
+if you have them. -->
 
 ## Steps to reproduce
 
@@ -31,13 +25,16 @@ useful — delete this section rather than guessing at one.
 
 
 
-## Suggested fix
+## Possible cause
 
-<!-- Optional. -->
+<!--
+Optional. Fill this in if you traced the failure. A report with no cause is
+still useful — delete this section rather than guessing at one.
+-->
 
 ## Environment
 
 - OS:
 - Cliamp:
 - Plugin:
-- Evidence: <!-- reproduced with the steps above, or concluded from the code path -->
+- Evidence: <!-- `cliamp plugins call discord-rpc check` output, logs, or steps above -->

@@ -6,21 +6,20 @@ labels: enhancement
 assignees: ""
 ---
 
-## Description
+## Problem
 
-<!-- What is missing today, and what would change if it were not. -->
+<!-- What is missing or awkward today, and who runs into it? -->
 
-## Root cause
+## Proposed outcome
 
-<!--
-Why it is missing — an omission, a decision that no longer holds, or work that
-was never started.
--->
+<!-- What would change for the user or maintainer if this were solved? -->
 
-## Suggested fix
+## Suggested approach
 
 - [ ]
 
 ## Environment
 
+- OS:
+- Cliamp:
 - Plugin:
