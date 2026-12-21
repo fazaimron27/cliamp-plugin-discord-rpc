@@ -3,8 +3,7 @@ package engine
 // This file turns a playback snapshot into what the Discord card is built from:
 // the key that decides whether the card is re-sent, the public links a snapshot
 // resolves to, the artwork lookup it needs, and the anchor its progress
-// timeline starts from. It is the guest counterpart of the daemon's publish
-// rules.
+// timeline starts from.
 
 import (
 	"time"

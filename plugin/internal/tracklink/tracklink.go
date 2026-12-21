@@ -76,7 +76,7 @@ const (
 	neteasePage = "https://music.163.com/song?id=%s"
 )
 
-// PublishableHTTPS parses raw and reports whether it is a URL this daemon may
+// PublishableHTTPS parses raw and reports whether it is a URL the plugin may
 // put on the card: HTTPS, and carrying no credential in its authority. The
 // parsed URL comes back with the answer so a caller needing more of it does
 // not parse twice.

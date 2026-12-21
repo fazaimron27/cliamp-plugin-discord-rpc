@@ -9,9 +9,9 @@ package artwork
 // exact links the moment they gain an image.
 //
 // The sources are ordered by what they cost and by what they are for. The path
-// supplies a thumbnail for free. The player supplies the exact cover from the
-// snapshot, and only a snapshot without one costs a state.get round trip.
-// Last.fm supplies pages, and an image when its key has Pro. SoundCloud supplies
+// supplies a thumbnail for free. The player supplies the exact cover carried by
+// the playback state. Last.fm supplies pages, and an image when its key has
+// Pro. SoundCloud supplies
 // the track's own cover for a SoundCloud page, once the player has not.
 // MusicBrainz and Cover Art Archive are the residue, consulted only for a track
 // no provider page covers and an image no cheaper source supplied.
@@ -30,8 +30,8 @@ type Request struct {
 	Path   string
 	Artist string
 	Title  string
-	// AlbumArtURL is the cover the plugin published with the track, when it
-	// carried one. An empty value asks the player over state.get instead.
+	// AlbumArtURL is the cover the player carried with the track, when it had
+	// one. An empty value leaves the player source with nothing to contribute.
 	AlbumArtURL string
 	// Covered reports that the card already has every field Last.fm could
 	// supply: a provider track page, a provider artist link, and an image. A
@@ -59,12 +59,10 @@ type Resolver struct {
 	// with no I/O. It is consulted before the player, whose answer costs a round
 	// trip; Last.fm is still asked first, because a configured key owns the
 	// pages. A nil value contributes nothing, which is what an unconfigured
-	// daemon wants.
+	// plugin wants.
 	Derived func(string) (string, bool)
 	// Player is the artwork the player reports for the track itself: the cover
-	// the plugin published with the snapshot, or the player's own answer over
-	// state.get when the snapshot had none. Only the second costs a round trip,
-	// so Derived still short-circuits it. A nil value contributes nothing.
+	// the plugin carried with the state. A nil value contributes nothing.
 	Player *Player
 	// LastFM supplies the track and artist pages, and an image when its key has
 	// Pro. It is optional; a nil value or an empty key is a keyless install.
@@ -72,7 +70,7 @@ type Resolver struct {
 	// SoundCloud supplies the track's own cover, read from the page's public
 	// oEmbed document, when the path is a SoundCloud track. Its cover outranks
 	// Last.fm's catalog image and MusicBrainz's album cover because it is the
-	// track's own art, and it is consulted after the player because a snapshot
+	// track's own art, and it is consulted after the player because a carried
 	// cover costs no request. A nil value contributes nothing.
 	SoundCloud *SoundCloud
 	// MusicBrainz is the residue catalog and cover source. It is consulted only
@@ -115,13 +113,11 @@ type Resolver struct {
 // That is what keeps a SoundCloud card independent of MusicBrainz being
 // reachable.
 //
-// The player stays behind Last.fm because it is consulted for every path and a
-// socket nobody is listening on costs its timeout; moving it first would charge
-// that timeout to every track to save a round trip on the ones that get an
-// image. A snapshot that already carries the cover pays nothing either way.
-// SoundCloud stays behind the player because it costs a request, and only a
-// SoundCloud path can answer, so a card that already has a snapshot cover is
-// not asked about.
+// The player stays behind Last.fm because it is consulted for every path and
+// keeping that seam separate preserves the merge order for tests and callers.
+// A state that already carries the cover pays nothing either way. SoundCloud
+// stays behind the player because it costs a request, and only a SoundCloud
+// path can answer, so a card that already has a cover is not asked about.
 //
 // Errors are reported alongside the merged answer rather than instead of it,
 // because the two are about different things: a catalog failure costs the links
@@ -133,9 +129,9 @@ type Resolver struct {
 // provider's track and artist links and an image, so the catalogs could change
 // nothing it renders; asking anyway costs a Pro-gated request or a rate-limited
 // search whose answer is discarded. The image comes from the derived source
-// when the path has one, otherwise from the snapshot cover, and a Covered
-// request whose image turns out to be unusable falls through to the normal
-// merge rather than publishing nothing.
+// when the path has one, otherwise from the state cover, and a Covered request
+// whose image turns out to be unusable falls through to the normal merge rather
+// than publishing nothing.
 func (r Resolver) Resolve(ctx context.Context, request Request, report func(TrackInfo, error)) {
 	image, hasImage := r.derived(request.Path)
 
@@ -222,11 +218,10 @@ func (r Resolver) derived(path string) (string, bool) {
 	return r.Derived(path)
 }
 
-// playerImage asks the player for its own artwork, treating a failure as
-// absence. A build that predates state.get, a socket nobody is listening on and
-// a refused URL are all the same state of knowledge — the player supplied
-// nothing usable — and none of them is worth a log line on every track change,
-// which is what a pre-v2.0.0 build would produce.
+// playerImage asks the player source for its artwork, treating a failure as
+// absence. A missing cover and a refused URL are the same state of knowledge:
+// the player supplied nothing usable, and neither is worth a log line on every
+// track change.
 func (r Resolver) playerImage(ctx context.Context, request Request) string {
 	if r.Player == nil {
 		return ""

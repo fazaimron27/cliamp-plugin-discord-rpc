@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// unixRoots preserves the daemon's search order. Each token is expanded by
+// unixRoots preserves Discord's search order. Each token is expanded by
 // Cliamp's host policy; an unset or unavailable token simply fails its
 // candidates.
 var unixRoots = []string{

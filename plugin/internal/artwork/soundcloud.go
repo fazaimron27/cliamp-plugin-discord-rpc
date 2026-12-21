@@ -28,7 +28,7 @@ import (
 const (
 	// soundCloudDefaultEndpoint is the public oEmbed document endpoint, not the
 	// API: no client id and no key are involved, which is what makes a
-	// SoundCloud cover available on a keyless daemon.
+	// SoundCloud cover available on a keyless install.
 	soundCloudDefaultEndpoint = "https://soundcloud.com/oembed"
 
 	// soundCloudAgent identifies the client the way the MusicBrainz agent does.

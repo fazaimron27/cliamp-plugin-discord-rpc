@@ -1,11 +1,8 @@
 package main
 
 // This file is the user-facing presence toggle: one key flips a stored flag,
-// hiding clears the card at once, and showing republishes a fresh snapshot. The
-// event path asks the same flag before every publish, so a hidden plugin leaves
-// the retained stopped document alone and a stream of playback events cannot
-// bring the card back. The flag lives in the plugin store, which keeps the
-// choice across a reload.
+// hiding clears the card at once, and showing republishes a fresh state. The
+// key lives in the plugin store, which keeps the choice across a reload.
 
 const (
 	presenceKey = "presence_hidden"
@@ -23,10 +20,9 @@ type presenceHost interface {
 	PublishStopped() error
 }
 
-// togglePresence flips the stored flag and applies it. Hiding publishes a
-// stopped snapshot so the card disappears at once; showing publishes a fresh
-// snapshot so it returns without waiting for the next event. The new hidden
-// state is returned for the caller's message.
+// togglePresence flips the stored flag and applies it. Hiding clears the card
+// at once; showing republishes a fresh state so it returns without waiting for
+// the next event. The new hidden state is returned for the caller's message.
 func togglePresence(host presenceHost) (bool, error) {
 	hidden, err := host.Hidden()
 	if err != nil {
@@ -40,25 +36,6 @@ func togglePresence(host presenceHost) (bool, error) {
 		return true, host.PublishStopped()
 	}
 	return false, host.PublishLive()
-}
-
-// publishUnlessHidden is the event path. A hidden plugin does no work and
-// leaves the retained stopped document in place, so playback events are
-// silently dropped until the user shows the card again. The first return value
-// reports whether the publish was suppressed.
-//
-// A flag read that fails publishes anyway and returns the read error as warning:
-// the card is the plugin's primary job, so a broken store must not silence it.
-// The caller logs warning at most once. err is the publish's own failure.
-func publishUnlessHidden(host interface{ Hidden() (bool, error) }, publish func() error) (suppressed bool, warning, err error) {
-	hidden, hiddenErr := host.Hidden()
-	if hiddenErr != nil {
-		return false, hiddenErr, publish()
-	}
-	if hidden {
-		return true, nil, nil
-	}
-	return false, nil, publish()
 }
 
 // presenceWarner latches the last presence read warning, so a per-second event

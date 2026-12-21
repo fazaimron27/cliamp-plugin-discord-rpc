@@ -35,8 +35,7 @@ type fakeHost struct {
 	reject     string
 	pendingErr error
 
-	closeZeroErr error
-	connSeq      int64
+	connSeq int64
 
 	writes       []string
 	sets         []string
@@ -146,9 +145,6 @@ func (h *fakeHost) Write(id int64, data []byte, _ int) error {
 }
 
 func (h *fakeHost) Close(id int64) error {
-	if id == 0 {
-		return h.closeZeroErr
-	}
 	h.closeN++
 	h.closed = append(h.closed, id)
 	if !h.open || id != h.connID {
@@ -239,43 +235,6 @@ func tickUntilPublishes(t *testing.T, engine *Engine, host *fakeHost, now *time.
 	}
 }
 
-func TestCheckSupportProbesHostCapability(t *testing.T) {
-	t.Run("new host unknown connection id", func(t *testing.T) {
-		host := newFakeHost()
-		host.closeZeroErr = errors.New("unknown ipc connection id")
-		engine := New(Config{}, host, Callbacks{}, nil)
-		supported, err := engine.CheckSupport()
-		if !supported || err != nil {
-			t.Fatalf("CheckSupport() = %v, %v; want supported", supported, err)
-		}
-	})
-	for _, message := range []string{
-		`unknown host method "ipc.close"`,
-		`unknown plugin method "ipc.close"`,
-		"control permission required",
-		"ipc:<pattern> permission required",
-	} {
-		t.Run(message, func(t *testing.T) {
-			host := newFakeHost()
-			host.closeZeroErr = errors.New(message)
-			engine := New(Config{}, host, Callbacks{}, nil)
-			supported, err := engine.CheckSupport()
-			if supported || err == nil {
-				t.Fatalf("CheckSupport() = %v, %v; want unsupported", supported, err)
-			}
-		})
-	}
-	t.Run("unrelated close error still supported", func(t *testing.T) {
-		host := newFakeHost()
-		host.closeZeroErr = errors.New("bad file descriptor")
-		engine := New(Config{}, host, Callbacks{}, nil)
-		supported, err := engine.CheckSupport()
-		if !supported || err != nil {
-			t.Fatalf("CheckSupport() = %v, %v; want supported", supported, err)
-		}
-	})
-}
-
 func TestTimelineTrackerAnchorsAndReanchors(t *testing.T) {
 	clock := int64(100)
 	tracker := timelineTracker{nowUnix: func() int64 { return clock }}
@@ -329,9 +288,6 @@ func TestEngineConnectsPublishesAndRefreshes(t *testing.T) {
 	engine := newTestEngine(host, Config{LargeImage: "cliamp", LargeText: "Cliamp"}, &now, &results)
 
 	engine.UpdateState(coveredState(), false, now)
-	if engine.Unsupported() {
-		t.Fatal("engine reported unsupported on working host")
-	}
 	if host.connectN == 0 {
 		t.Fatal("UpdateState did not begin connecting")
 	}
@@ -467,7 +423,7 @@ func TestEngineHiddenClearsAndDisconnectsThenUnhideRepublishes(t *testing.T) {
 			connectsAfterHide, host.connectN, writesAfterHide, len(host.sets))
 	}
 
-	// Showing again reconnects and publishes the retained state.
+	// Showing again reconnects and publishes the current state.
 	engine.SetHidden(false, now.Add(2*time.Second))
 	now = now.Add(2 * time.Second)
 	tickUntilPublishes(t, engine, host, &now, &results, 3)
@@ -585,18 +541,18 @@ func TestEngineArtworkLookupRepublishesWithImageAndLinks(t *testing.T) {
 	}
 }
 
-func TestEngineUnsupportedFallsBackAndStopsTimers(t *testing.T) {
+func TestEngineUnsupportedHostStopsAndLogsRequirement(t *testing.T) {
 	host := newFakeHost()
 	host.connectErr = errors.New(`unknown host method "ipc.connect"`)
 	now := time.Unix(1000, 0)
 	var results []PublishResult
 	engine := newTestEngine(host, Config{}, &now, &results)
 	engine.UpdateState(coveredState(), false, now)
-	if !engine.Unsupported() {
-		t.Fatal("engine did not detect unsupported host")
-	}
 	if host.timerActive || len(results) != 0 {
 		t.Fatalf("unsupported host timer=%v results=%+v", host.timerActive, results)
+	}
+	if host.logCount("Cliamp v3.1.0") != 1 {
+		t.Fatalf("unsupported host logs = %v, want one Cliamp v3.1.0 requirement line", host.logs)
 	}
 	actions := host.connectN
 	engine.OnTimer(now)
@@ -604,7 +560,6 @@ func TestEngineUnsupportedFallsBackAndStopsTimers(t *testing.T) {
 	if host.connectN != actions {
 		t.Fatal("unsupported engine kept trying to connect")
 	}
-	engine.Close()
 }
 
 func TestEngineConnectFailureBacksOffAndLogsOnce(t *testing.T) {

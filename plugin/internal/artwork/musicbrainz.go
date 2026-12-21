@@ -12,7 +12,7 @@ package artwork
 // the resolver call the half it needs without a second lookup.
 //
 // Everything here is rate-limited and cached. MusicBrainz allows one request
-// per second per IP and answers a burst with 503, and the daemon may have a
+// per second per IP and answers a burst with 503, and the plugin may have a
 // lookup in flight for a track it has already left, so requests are serialized
 // and paced rather than merely spaced. A failure is retried once; a result —
 // including "no match" and "no art" — is remembered for the same TTLs the

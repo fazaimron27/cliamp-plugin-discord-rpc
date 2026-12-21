@@ -49,7 +49,7 @@ const (
 )
 
 // Begin starts a lookup and performs the one source that needs no request.
-// A derived image is reported at once, matching the daemon's staged resolver.
+// A derived image is reported at once, matching the staged Resolve path.
 func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 	lookup := &Lookup{resolver: r, request: request}
 	image, hasImage := r.derived(request.Path)
@@ -173,8 +173,7 @@ func (l *Lookup) Step() StepResult {
 	}
 }
 
-// needPages applies the daemon resolver's page rule to the incrementally known
-// fields.
+// needPages applies the resolver's page rule to the incrementally known fields.
 func (l *Lookup) needPages() bool {
 	return !l.hasProviderPage && l.playerImage == "" &&
 		(l.info.TrackURL == "" || l.info.ArtistURL == "")

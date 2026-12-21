@@ -1,13 +1,13 @@
 package main
 
-// This file wires the ABI handler to Cliamp's host: it reads the plugin
-// config, turns each event into a snapshot, publishes it, and announces the
-// track that was sent.
+// This file wires the ABI handler to Cliamp's host: it dispatches events,
+// commands, keys, and timers to the plugin engine and adapts the host
+// services the plugin reads and writes.
 
 import (
 	"encoding/json"
-	"fmt"
 
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 	cliamp "github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/sdk"
 )
 
@@ -96,68 +96,19 @@ func showDiagnosticsScreen() error {
 	}, nil)
 }
 
-// publish builds and sends one retained snapshot, then announces the track it
-// carried. A failed publish is logged and swallowed: the host has no useful
-// reply for the event that caused it. Every attempt folds into the diagnostic
-// record first, so the status command can explain a card that stopped moving.
-func publish(params json.RawMessage, forcedStatus string) error {
-	snap, ok, err := snapshotForEvent(params, forcedStatus, &hostSource{})
-	if err != nil {
-		recordPublish(snapshot{}, false, err)
-		return logError("discord-rpc: " + err.Error())
-	}
-	if !ok {
-		recordPublish(snapshot{}, false, errNoPlayerState)
-		return logError("discord-rpc: no player state available, skipping publish")
-	}
-	return publishSnapshot(snap)
-}
-
-// snapshotForEvent reads one event document and fills its omitted fields from
-// the live player and track. Errors carry the same wording the log reports.
-func snapshotForEvent(params json.RawMessage, forcedStatus string, source fallbackSource) (snapshot, bool, error) {
-	event := playbackEvent{}
-	if len(params) > 0 && string(params) != "null" {
-		if err := json.Unmarshal(params, &event); err != nil {
-			return snapshot{}, false, fmt.Errorf("read event: %w", err)
-		}
-	}
-	snap, ok, err := buildSnapshot(event, forcedStatus, source)
-	if err != nil {
-		return snapshot{}, false, fmt.Errorf("read player state: %w", err)
-	}
-	return snap, ok, nil
-}
-
-// publishSnapshot publishes one retained snapshot to the Cliamp IPC daemon
-// path and announces the track it carried.
-func publishSnapshot(snap snapshot) error {
-	err := cliamp.Call("publish", map[string]any{
-		"topic":   "playback",
-		"payload": snap,
-		"retain":  true,
-	}, nil)
-	recordPublish(snap, true, err)
-	if err != nil {
-		return logError("discord-rpc: publish failed: " + err.Error())
-	}
-	announce(snap)
-	return nil
-}
-
 // recordPublish writes one attempt to the diagnostic store. A store failure is
 // logged and dropped, because it must not replace the publish outcome the
 // attempt already has.
-func recordPublish(snap snapshot, haveSnap bool, publishErr error) {
-	if err := recordPublishAttempt(hostDiagnostics{}, snap, haveSnap, publishErr); err != nil {
+func recordPublish(state playback.State, haveState bool, publishErr error) {
+	if err := recordPublishAttempt(hostDiagnostics{}, state, haveState, publishErr); err != nil {
 		_ = logError("discord-rpc: write diagnostics: " + err.Error())
 	}
 }
 
 // announce names the track in Cliamp's status line, unless the same line is
 // already showing.
-func announce(snap snapshot) {
-	text := announcement(snap)
+func announce(state playback.State) {
+	text := announcement(state)
 	if text == "" || text == lastAnnounced {
 		return
 	}
@@ -212,7 +163,7 @@ func (s *hostSource) Track() (trackState, error) {
 
 // hostDiagnostics is the diagnosticsHost the running plugin uses. Every call
 // is a host service, so the record survives a reload and the commands read the
-// same configuration the publish path does.
+// same configuration the engine does.
 type hostDiagnostics struct{}
 
 // Now returns the host clock in Unix milliseconds.
@@ -222,8 +173,8 @@ func (hostDiagnostics) Now() (int64, error) {
 	return ms, err
 }
 
-// Status returns the player status without building a snapshot, so a withheld
-// publish can still record what the player was doing.
+// Status returns the player status without building playback state, so a
+// withheld publish can still record what the player was doing.
 func (hostDiagnostics) Status() (string, error) {
 	var player playerState
 	if err := cliamp.Call("player.get", nil, &player); err != nil {
@@ -232,10 +183,10 @@ func (hostDiagnostics) Status() (string, error) {
 	return player.Status, nil
 }
 
-// Snapshot builds the snapshot an event-less publish would send, which is what
-// makes the publishable line current rather than historical.
-func (hostDiagnostics) Snapshot() (snapshot, bool, error) {
-	return buildSnapshot(playbackEvent{}, "", &hostSource{})
+// Snapshot builds the playback state an event-less command reading would use,
+// which is what makes the publishable line current rather than historical.
+func (hostDiagnostics) Snapshot() (playback.State, bool, error) {
+	return buildSnapshot(playbackEvent{}, &hostSource{})
 }
 
 // Load reads the durable record. A missing key arrives as a JSON null, which
@@ -257,7 +208,7 @@ func (hostDiagnostics) Save(record diagnosticRecord) error {
 }
 
 // hostPresence is the presenceHost the running plugin uses: the stored flag
-// plus the two publish shapes the key can request.
+// plus the two engine actions the key can request.
 type hostPresence struct{}
 
 // Hidden reads the stored flag. A missing key arrives as JSON null and leaves
@@ -276,12 +227,12 @@ func (hostPresence) SetHidden(hidden bool) error {
 	}, nil)
 }
 
-// PublishLive publishes the snapshot an ordinary event would send now.
+// PublishLive publishes the state an ordinary event would send now.
 func (hostPresence) PublishLive() error {
 	return handleShowPresence()
 }
 
-// PublishStopped clears the card through the active transport.
+// PublishStopped clears the card through the engine.
 func (hostPresence) PublishStopped() error {
 	return handleHidePresence()
 }

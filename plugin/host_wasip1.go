@@ -2,7 +2,7 @@
 
 package main
 
-// This file adapts Cliamp's host services to the daemonless engine: raw local
+// This file adapts Cliamp's host services to the plugin engine: raw local
 // IPC bytes, HTTP artwork fetches, logging, and the single timer.
 
 import (

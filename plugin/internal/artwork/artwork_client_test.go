@@ -41,7 +41,7 @@ func TestLastFMArtworkResolutionAndCache(t *testing.T) {
 }
 
 // A resolver built with no API key returns no artwork and no error, so the
-// daemon can run without Last.fm configured.
+// plugin can run without Last.fm configured.
 func TestLastFMArtworkDisabledWithoutKey(t *testing.T) {
 	info, err := NewLastFM("").Resolve(context.Background(), "Artist", "Track")
 	if err != nil || info.Image != "" {
@@ -175,7 +175,7 @@ func TestLastFMValidateIgnoresTheArtworkCacheAndBackoff(t *testing.T) {
 }
 
 // A transport error must not put the API key in the error Validate returns,
-// since the daemon logs it.
+// since the plugin logs it.
 func TestLastFMValidateDoesNotExposeTheKeyOnTransportError(t *testing.T) {
 	const secret = "secret-api-key"
 	resolver := NewLastFM(secret, WithFetcher(fetcherFor(&http.Client{Transport: failingTransport{}})))
@@ -192,7 +192,7 @@ func TestLastFMValidateDoesNotExposeTheKeyOnTransportError(t *testing.T) {
 }
 
 // The issue's repro: an endpoint the resolver cannot build a request from. The
-// error is surfaced to the daemon's log, so it must not carry the credentials
+// error is surfaced to the plugin's log, so it must not carry the credentials
 // the URL was about to hold.
 func TestLastFMResolveDoesNotExposeTheKeyOnAnUnbuildableRequest(t *testing.T) {
 	const secret = "SUPERSECRETKEY123"
@@ -211,7 +211,7 @@ func TestLastFMResolveDoesNotExposeTheKeyOnAnUnbuildableRequest(t *testing.T) {
 
 // An empty response is not knowledge that a track has no artwork; it is a
 // moment when Last.fm had none to give, so it is retried like a failure rather
-// than held for the daemon's lifetime. Holding it that long made one transient
+// than held for the plugin's lifetime. Holding it that long made one transient
 // miss permanent while a hard failure was retried after 30 seconds, the error
 // path being the more forgiving of the two. Inside the retry window the empty
 // answer stands, so a miss costs one request rather than one per track change.

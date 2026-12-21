@@ -3,7 +3,7 @@ package presence
 
 // This file is the presence payload. The Activity envelope and the Assets,
 // Timestamps, and Button structs beneath it mirror the SET_ACTIVITY object
-// Discord accepts, and Build fills them from a playback snapshot: the truncated
+// Discord accepts, and Build fills them from playback state: the truncated
 // text, the fallback asset, the buttons, and the timeline anchor.
 
 import (
@@ -43,7 +43,7 @@ const (
 
 	// musicBrainzSearch is the public search page. It is the button's last tier
 	// because it needs neither a key nor an exact recording, and it is the
-	// catalog the daemon may already have resolved a page from.
+	// catalog the card may already have resolved a page from.
 	musicBrainzSearch = "https://musicbrainz.org/search"
 
 	// openInPrefix is the one verb the track button carries. It names the action
@@ -62,7 +62,7 @@ type Options struct {
 	LargeText  string
 }
 
-// Links are the public URLs a snapshot resolves to, gathered so the payload
+// Links are the public URLs a state resolves to, gathered so the payload
 // builder only has to place them.
 //
 // An empty field is the absence of a link, not a link to nowhere: the field it
@@ -117,7 +117,7 @@ type Activity struct {
 	Buttons           []Button    `json:"buttons,omitempty"`
 }
 
-// buttons returns the CTA pair for a snapshot: a track link when one was
+// buttons returns the CTA pair for state: a track link when one was
 // resolved, then the app link. Discord renders at most two buttons.
 func buttons(s playback.State, links Links) []Button {
 	if target, label := trackTarget(s, links); target != "" {
@@ -240,7 +240,7 @@ type Assets struct {
 }
 
 // Timestamps is the payload's timeline object, in Unix seconds. Discord
-// advances the bar between updates, so the daemon sends the two endpoints
+// advances the bar between updates, so the plugin sends the two endpoints
 // rather than republishing a position.
 type Timestamps struct {
 	Start int64 `json:"start"`
@@ -273,7 +273,7 @@ func albumTooltip(album, title, streamTitle string) string {
 }
 
 // Build creates a Listening activity. StartedAt is derived from the plugin
-// event timestamp and playback position, so ordinary snapshots preserve the
+// event timestamp and playback position, so ordinary state updates preserve the
 // progress timeline while seeks and resumes establish a new anchor.
 //
 // A stream's live metadata can supply either visible line. It becomes details

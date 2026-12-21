@@ -23,4 +23,4 @@ was never started.
 
 ## Environment
 
-- Plugin/daemon:
+- Plugin:

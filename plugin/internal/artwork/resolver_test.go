@@ -62,7 +62,7 @@ func TestResolverAlwaysTakesThePagesFromLastFM(t *testing.T) {
 
 // TestResolverWithoutASourceIsEmpty keeps the seam honest: a resolver with
 // nothing behind it answers with nothing rather than failing, which is what a
-// daemon running with no API key relies on.
+// plugin running with no API key relies on.
 func TestResolverWithoutASourceIsEmpty(t *testing.T) {
 	resolver := Resolver{LastFM: NewLastFM("")}
 	info, err := finalAnswer(context.Background(), resolver, Request{Path: "/music/song.flac", Artist: "A", Title: "T"})
@@ -181,7 +181,7 @@ func TestResolverPlayerImageDoesNotShadowTheLinks(t *testing.T) {
 // TestResolverPlayerImageSurvivesALastFMFailure pins the merge under failure. The
 // artwork does not depend on Last.fm, so a transient Last.fm error must cost
 // the links rather than the image. The consequence is deliberate and is worth
-// knowing: the daemon publishes what it was given, so artworkInfo.Image is no
+// knowing: the plugin publishes what it was given, so artworkInfo.Image is no
 // longer empty and the fifteen-second retry that used to recover the links
 // stops until the track changes.
 func TestResolverPlayerImageSurvivesALastFMFailure(t *testing.T) {
@@ -205,7 +205,7 @@ func TestResolverPlayerImageSurvivesALastFMFailure(t *testing.T) {
 }
 
 // TestResolverIsUngatedByTheAPIKey pins the shape of the keyless card. Neither new
-// tier consults the key, so a daemon with none still gains both.
+// tier consults the key, so a plugin with none still gains both.
 func TestResolverIsUngatedByTheAPIKey(t *testing.T) {
 	request := Request{Path: "spotify:track:abc", Artist: "A", Title: "T", AlbumArtURL: "https://i.scdn.co/image/x"}
 
@@ -297,7 +297,7 @@ func TestResolverReportsTheDerivedThumbnailBeforeAskingLastFM(t *testing.T) {
 // carrying the card the first one already sent.
 //
 // The player deliberately stays behind Last.fm rather than moving ahead of it.
-// It is consulted for every path, and a daemon whose socket is wedged holds it
+// It is consulted for every path, and a plugin whose socket is wedged holds it
 // for its whole timeout, so asking it first would delay every track's artwork
 // by that timeout to save a round trip on the paths that have one.
 func TestResolverReportsOnceWhenNoSourceIsFree(t *testing.T) {
@@ -500,7 +500,7 @@ func TestResolverUsesMusicBrainzForAKeylessResidueTrack(t *testing.T) {
 
 // A configured Last.fm key that the provider refuses is a failed lookup, not
 // the end of the card: the resolver still asks MusicBrainz, keeps the pages and
-// cover it finds, and reports the Last.fm failure beside them so the daemon can
+// cover it finds, and reports the Last.fm failure beside them so the plugin can
 // log it. This is the fall-through #108's error handling exists for.
 func TestResolverFallsThroughToMusicBrainzWhenLastFMFails(t *testing.T) {
 	lastFM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

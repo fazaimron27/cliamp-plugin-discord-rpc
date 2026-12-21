@@ -151,8 +151,9 @@ func (c *Client) Endpoint() string { return c.current }
 func (c *Client) Busy() bool { return c.activeNonce != "" }
 
 // IsUnsupported reports whether err means the host does not provide the ipc.*
-// byte-stream capability, so the caller should use its fallback path. The test
-// is on capability errors rather than a Cliamp version string.
+// byte-stream capability, so the engine can stop retrying and report the
+// missing capability. The test is on capability errors rather than a Cliamp
+// version string.
 func IsUnsupported(err error) bool {
 	if err == nil {
 		return false

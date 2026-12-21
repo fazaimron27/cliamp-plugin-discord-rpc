@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	userAgent = "cliamp-discord-rpc/2.2.0"
+	userAgent = "cliamp-discord-rpc/3.0.0"
 )
 
 const (
@@ -305,7 +305,7 @@ func (r *LastFM) Enabled() bool {
 	return r != nil && r.apiKey != ""
 }
 
-// lastFMURL returns raw only when it is a URL this daemon may publish and it
+// lastFMURL returns raw only when it is a URL the plugin may publish and it
 // names a host, and an empty string for anything else. Every URL in a response
 // goes through this, so the three fields are held to one rule.
 //
@@ -344,7 +344,7 @@ func (r *LastFM) failed(key string, err error) error {
 //
 // The errors deliberately do not wrap what they came from. Both the
 // request-building error and the transport error embed the request URL, and the
-// URL carries the API key; the daemon logs these, so wrapping either would put
+// URL carries the API key; the plugin logs these, so wrapping either would put
 // the key in the journal. Validate used to collapse them for exactly that
 // reason, ten lines away from Resolve passing the same error straight through.
 func (r *LastFM) get(ctx context.Context, query url.Values) ([]byte, error) {
@@ -390,7 +390,7 @@ const (
 //
 // A rejected key usually arrives as an error object inside an HTTP 200 response,
 // and the Pro gate as a 403 carrying the same object; both are read by apiError
-// and returned as an APIError. The daemon logs the result, so the failure is
+// and returned as an APIError. The plugin logs the result, so the failure is
 // reported by code and message rather than as a bare status. A 200 that is not a
 // JSON object is a broken endpoint rather than a good key, so it is reported as a
 // decode error instead of accepted.

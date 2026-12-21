@@ -522,7 +522,7 @@ func TestPresenceNamesTheCatalogOnTheTrackButton(t *testing.T) {
 // The artwork links to the track page whenever one is known, whether the image
 // beside it is the track's own art or the fallback asset. The rule that decides
 // this cannot be "is there album art": with no Last.fm key there never is, which
-// would leave the artwork inert on a Spotify track whose page the daemon knows
+// would leave the artwork inert on a Spotify track whose page the plugin knows
 // and on every track Last.fm has no image for.
 func TestPresenceLinksTheArtworkEvenWithoutAlbumArt(t *testing.T) {
 	state := playback.State{

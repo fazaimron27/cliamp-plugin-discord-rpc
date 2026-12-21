@@ -1,7 +1,7 @@
 package main
 
 // This file holds the presence toggle to its two effects: the stored flag
-// flips with the key, and a hidden plugin publishes nothing until it is shown
+// flips with the key, and a hidden plugin clears the card until it is shown
 // again.
 
 import (
@@ -9,11 +9,10 @@ import (
 	"testing"
 )
 
-// fakePresenceHost is the toggle's host in memory: it records the publishes the
-// key requests instead of reaching Cliamp.
+// fakePresenceHost is the toggle's host in memory: it records the publishes
+// the key requests instead of reaching Cliamp.
 type fakePresenceHost struct {
 	hidden     bool
-	hiddenErr  error
 	setErr     error
 	liveErr    error
 	stoppedErr error
@@ -23,7 +22,7 @@ type fakePresenceHost struct {
 
 // Hidden returns the seeded flag.
 func (h *fakePresenceHost) Hidden() (bool, error) {
-	return h.hidden, h.hiddenErr
+	return h.hidden, nil
 }
 
 // SetHidden stores the flag.
@@ -35,7 +34,7 @@ func (h *fakePresenceHost) SetHidden(hidden bool) error {
 	return nil
 }
 
-// PublishLive records a fresh-snapshot publish.
+// PublishLive records a fresh-state publish.
 func (h *fakePresenceHost) PublishLive() error {
 	h.live++
 	return h.liveErr
@@ -47,8 +46,8 @@ func (h *fakePresenceHost) PublishStopped() error {
 	return h.stoppedErr
 }
 
-// Hiding clears the card once, and showing publishes a fresh snapshot once;
-// the flag follows both.
+// Hiding clears the card once, and showing publishes a fresh state once; the
+// flag follows both.
 func TestTogglePresenceHidesThenShows(t *testing.T) {
 	host := &fakePresenceHost{}
 
@@ -88,42 +87,6 @@ func TestTogglePresenceStopsWhenTheFlagCannotBeStored(t *testing.T) {
 	}
 	if host.hidden {
 		t.Fatal("flag changed despite the failed write")
-	}
-}
-
-// A hidden plugin drops every playback event, and a visible one publishes each
-// event. A flag that cannot be read publishes anyway and reports the read error
-// as a warning, because a broken store must not silence the card.
-func TestPublishUnlessHidden(t *testing.T) {
-	publish := func(calls *int) func() error {
-		return func() error {
-			*calls++
-			return nil
-		}
-	}
-
-	visible := &fakePresenceHost{}
-	calls := 0
-	suppressed, warning, err := publishUnlessHidden(visible, publish(&calls))
-	if err != nil || warning != nil || suppressed || calls != 1 {
-		t.Fatalf("visible: suppressed = %v, warning = %v, err = %v, calls = %d", suppressed, warning, err, calls)
-	}
-
-	hidden := &fakePresenceHost{hidden: true}
-	calls = 0
-	suppressed, warning, err = publishUnlessHidden(hidden, publish(&calls))
-	if err != nil || warning != nil || !suppressed || calls != 0 {
-		t.Fatalf("hidden: suppressed = %v, warning = %v, err = %v, calls = %d", suppressed, warning, err, calls)
-	}
-
-	broken := &fakePresenceHost{hiddenErr: errors.New("store unavailable")}
-	calls = 0
-	suppressed, warning, err = publishUnlessHidden(broken, publish(&calls))
-	if err != nil || suppressed || calls != 1 {
-		t.Fatalf("broken: suppressed = %v, warning = %v, err = %v, calls = %d", suppressed, warning, err, calls)
-	}
-	if warning == nil || warning.Error() != "store unavailable" {
-		t.Fatalf("warning = %v, want the store error", warning)
 	}
 }
 

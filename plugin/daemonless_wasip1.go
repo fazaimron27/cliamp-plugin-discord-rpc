@@ -2,9 +2,10 @@
 
 package main
 
-// This file wires the daemonless engine into the ABI handler. The engine is
-// preferred when the host exposes the ipc byte-stream capability; hosts without
-// it fall back to publishing the retained snapshot for cliamp-rpcd.
+// This file wires the engine into the ABI handler: one lazy engine instance,
+// driven by playback events, the presence toggle, timer callbacks, and app
+// quit. The engine owns Discord IPC and every activity update; Cliamp carries
+// the raw bytes and schedules the next step through its timer service.
 
 import (
 	"encoding/json"
@@ -14,35 +15,12 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 )
 
-const (
-	modeUnknown = iota
-	modeDaemonless
-	modeDaemon
-)
+var presenceEngine *engine.Engine
 
-var (
-	presenceMode   = modeUnknown
-	presenceEngine *engine.Engine
-)
-
-func ensureEngineMode() int {
-	if presenceMode != modeUnknown {
-		return presenceMode
-	}
-	cfg := loadEngineConfig()
-	eng := engine.New(cfg, wasmHost{}, engine.Callbacks{OnPublish: recordEnginePublish}, time.Now)
-	supported, err := eng.CheckSupport()
-	if !supported {
-		presenceMode = modeDaemon
-		if err != nil {
-			wasmHost{}.Log("info", "discord-rpc: local IPC unavailable, using cliamp-rpcd: "+err.Error())
-		}
-		eng.Close()
-		return presenceMode
-	}
-	presenceEngine = eng
-	presenceMode = modeDaemonless
-	return presenceMode
+func newEngine() *engine.Engine {
+	return engine.New(loadEngineConfig(), wasmHost{}, engine.Callbacks{
+		OnPublish: recordEnginePublish,
+	}, time.Now)
 }
 
 func handlePlaybackEvent(params json.RawMessage) error {
@@ -51,52 +29,32 @@ func handlePlaybackEvent(params json.RawMessage) error {
 		_ = logError("discord-rpc: read presence flag: " + hiddenErr.Error())
 	}
 	if hiddenErr == nil && hidden {
-		if presenceMode == modeDaemonless && presenceEngine != nil {
+		if presenceEngine != nil {
 			presenceEngine.SetHidden(true, time.Now())
 		}
 		return nil
 	}
-	if presenceMode == modeUnknown {
-		ensureEngineMode()
-	}
-	if presenceMode == modeDaemon {
-		return publish(params, "")
-	}
-	snap, ok, err := snapshotForEvent(params, "", &hostSource{})
+	state, ok, err := snapshotForEvent(params, &hostSource{})
 	if err != nil {
-		recordPublish(snapshot{}, false, err)
+		recordPublish(playback.State{}, false, err)
 		return logError("discord-rpc: " + err.Error())
 	}
 	if !ok {
-		recordPublish(snapshot{}, false, errNoPlayerState)
+		recordPublish(playback.State{}, false, errNoPlayerState)
 		return logError("discord-rpc: no player state available, skipping publish")
 	}
-	presenceEngine.UpdateState(stateFromSnapshot(snap), false, time.Now())
-	if presenceEngine.Unsupported() {
-		presenceEngine.Close()
-		presenceEngine = nil
-		presenceMode = modeDaemon
-		wasmHost{}.Log("info", "discord-rpc: local IPC unavailable, using cliamp-rpcd")
-		return publishSnapshot(snap)
+	if presenceEngine == nil {
+		presenceEngine = newEngine()
 	}
+	presenceEngine.UpdateState(state, false, time.Now())
 	return nil
 }
 
 func handleHidePresence() error {
-	if presenceMode == modeUnknown {
-		ensureEngineMode()
-	}
-	if presenceMode == modeDaemonless && presenceEngine != nil {
+	if presenceEngine != nil {
 		presenceEngine.SetHidden(true, time.Now())
-		if presenceEngine.Unsupported() {
-			presenceEngine.Close()
-			presenceEngine = nil
-			presenceMode = modeDaemon
-			return publish(nil, "stopped")
-		}
-		return nil
 	}
-	return publish(nil, "stopped")
+	return nil
 }
 
 func handleShowPresence() error {
@@ -104,14 +62,10 @@ func handleShowPresence() error {
 }
 
 func handleAppQuit() error {
-	if presenceMode == modeUnknown {
-		ensureEngineMode()
-	}
-	if presenceMode == modeDaemonless && presenceEngine != nil {
+	if presenceEngine != nil {
 		presenceEngine.Shutdown(time.Now())
-		return nil
 	}
-	return publish(nil, "stopped")
+	return nil
 }
 
 func handleEngineTimer(params json.RawMessage) error {
@@ -121,69 +75,18 @@ func handleEngineTimer(params json.RawMessage) error {
 	if err := json.Unmarshal(params, &input); err != nil {
 		return nil
 	}
-	if input.ID != engine.TimerID || presenceMode != modeDaemonless || presenceEngine == nil {
+	if input.ID != engine.TimerID || presenceEngine == nil {
 		return nil
 	}
 	presenceEngine.OnTimer(time.Now())
-	if presenceEngine.Unsupported() {
-		presenceEngine.Close()
-		presenceEngine = nil
-		presenceMode = modeDaemon
-		wasmHost{}.Log("info", "discord-rpc: local IPC unavailable, using cliamp-rpcd")
-		hidden, hiddenErr := hostPresence{}.Hidden()
-		if hiddenErr == nil && hidden {
-			return nil
-		}
-		return publish(nil, "")
-	}
 	return nil
 }
 
 func recordEnginePublish(result engine.PublishResult) {
-	snap := snapshotFromState(result.State)
-	haveSnap := result.HaveState && snap.Status != ""
-	if result.Err != nil {
-		recordPublish(snap, haveSnap, result.Err)
+	haveState := result.HaveState && result.State.Status != ""
+	recordPublish(result.State, haveState, result.Err)
+	if result.Err != nil || result.Clear {
 		return
 	}
-	recordPublish(snap, haveSnap, nil)
-	if !result.Clear {
-		announce(snap)
-	}
-}
-
-func snapshotFromState(state playback.State) snapshot {
-	return snapshot{
-		Status:        state.Status,
-		Title:         state.Title,
-		Artist:        state.Artist,
-		Album:         state.Album,
-		Path:          state.Path,
-		AlbumArtURL:   state.AlbumArtURL,
-		StreamTitle:   state.StreamTitle,
-		Live:          state.Live,
-		Year:          state.Year,
-		Duration:      state.Duration,
-		Position:      state.Position,
-		Stream:        state.Stream,
-		PluginVersion: state.PluginVersion,
-	}
-}
-
-func stateFromSnapshot(snap snapshot) playback.State {
-	return playback.State{
-		Status:        snap.Status,
-		Title:         snap.Title,
-		Artist:        snap.Artist,
-		Album:         snap.Album,
-		Path:          snap.Path,
-		AlbumArtURL:   snap.AlbumArtURL,
-		StreamTitle:   snap.StreamTitle,
-		Live:          snap.Live,
-		Year:          snap.Year,
-		Duration:      snap.Duration,
-		Position:      snap.Position,
-		Stream:        snap.Stream,
-		PluginVersion: snap.PluginVersion,
-	}
+	announce(result.State)
 }

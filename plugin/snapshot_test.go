@@ -1,8 +1,8 @@
 package main
 
-// This file holds the snapshot rules to the daemon's wire contract: which
-// source wins for each field, when a snapshot is withheld, and the exact keys
-// every published document carries.
+// This file holds the playback state rules to the engine's contract: which
+// source wins for each field, when a state is withheld, and the exact keys
+// every state document carries.
 
 import (
 	"encoding/json"
@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/discord"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 )
 
 type fakeSource struct {
@@ -47,14 +48,14 @@ func TestBuildSnapshotPrefersEventFields(t *testing.T) {
 		track:  trackState{Title: "Player Title", Artist: "Player Artist"},
 	}
 
-	snap, ok, err := buildSnapshot(event, "", source)
+	snap, ok, err := buildSnapshot(event, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !ok {
 		t.Fatal("withheld a snapshot that carried a status")
 	}
-	want := snapshot{
+	want := playback.State{
 		Status:        "playing",
 		Title:         "Event Title",
 		Artist:        "Event Artist",
@@ -92,7 +93,7 @@ func TestBuildSnapshotFallsBackWhenTheEventOmitsFields(t *testing.T) {
 		},
 	}
 
-	snap, ok, err := buildSnapshot(event, "", source)
+	snap, ok, err := buildSnapshot(event, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestBuildSnapshotCarriesAlbumArtFromEventOrTrack(t *testing.T) {
 		track:  trackState{Title: "Track", AlbumArtURL: trackArt},
 	}
 
-	fromEvent, ok, err := buildSnapshot(playbackEvent{AlbumArtURL: ptr(eventArt)}, "", source)
+	fromEvent, ok, err := buildSnapshot(playbackEvent{AlbumArtURL: ptr(eventArt)}, source)
 	if err != nil || !ok {
 		t.Fatalf("buildSnapshot() = %+v, %v", fromEvent, err)
 	}
@@ -140,7 +141,7 @@ func TestBuildSnapshotCarriesAlbumArtFromEventOrTrack(t *testing.T) {
 		t.Errorf("AlbumArtURL = %q; want the event's cover", fromEvent.AlbumArtURL)
 	}
 
-	fromTrack, ok, err := buildSnapshot(playbackEvent{}, "", source)
+	fromTrack, ok, err := buildSnapshot(playbackEvent{}, source)
 	if err != nil || !ok {
 		t.Fatalf("buildSnapshot() = %+v, %v", fromTrack, err)
 	}
@@ -150,9 +151,9 @@ func TestBuildSnapshotCarriesAlbumArtFromEventOrTrack(t *testing.T) {
 }
 
 // A data: URL holds the image itself, and forwarding it would copy that image
-// into a snapshot published once a second. The daemon cannot give Discord either
-// form, so both a data: URL and an oversized URL are reduced to empty; the
-// daemon's state.get fallback still covers the players that need it.
+// into state parsed on every playback event. Discord cannot use either form,
+// so both a data: URL and an oversized URL are reduced to empty; the artwork
+// resolver covers the players that need it another way.
 func TestBuildSnapshotDropsUnpublishableAlbumArt(t *testing.T) {
 	tests := []struct {
 		name string
@@ -171,7 +172,7 @@ func TestBuildSnapshotDropsUnpublishableAlbumArt(t *testing.T) {
 				player: playerState{Status: "playing"},
 				track:  trackState{Title: "Track", AlbumArtURL: test.art},
 			}
-			snap, ok, err := buildSnapshot(playbackEvent{}, "", source)
+			snap, ok, err := buildSnapshot(playbackEvent{}, source)
 			if err != nil || !ok {
 				t.Fatalf("buildSnapshot() = %+v, %v", snap, err)
 			}
@@ -182,12 +183,12 @@ func TestBuildSnapshotDropsUnpublishableAlbumArt(t *testing.T) {
 	}
 }
 
-// A status the player cannot answer makes a snapshot destructive over a
-// retained topic, so it must be withheld rather than sent.
+// A status the player cannot answer would clear a card that is still
+// playing, so it must be withheld rather than sent.
 func TestBuildSnapshotWithholdsWithoutStatus(t *testing.T) {
 	source := &fakeSource{track: trackState{Title: "Track"}}
 
-	snap, ok, err := buildSnapshot(playbackEvent{}, "", source)
+	snap, ok, err := buildSnapshot(playbackEvent{}, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +202,7 @@ func TestBuildSnapshotWithholdsWithoutStatus(t *testing.T) {
 func TestBuildSnapshotWithholdsForEmptyEventStatus(t *testing.T) {
 	source := &fakeSource{player: playerState{Status: "playing"}}
 
-	snap, ok, err := buildSnapshot(playbackEvent{Status: ptr("")}, "", source)
+	snap, ok, err := buildSnapshot(playbackEvent{Status: ptr("")}, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,29 +211,7 @@ func TestBuildSnapshotWithholdsForEmptyEventStatus(t *testing.T) {
 	}
 }
 
-// A quit forces stopped regardless of what the player still reports.
-func TestBuildSnapshotForcedStatusWins(t *testing.T) {
-	source := &fakeSource{
-		player: playerState{Status: "playing", Duration: 200, Position: 42},
-		track:  trackState{Title: "Track", Artist: "Artist", Path: "/music/track.flac"},
-	}
-
-	snap, ok, err := buildSnapshot(playbackEvent{}, "stopped", source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Fatal("withheld a forced stopped snapshot")
-	}
-	if snap.Status != "stopped" {
-		t.Errorf("status = %q, want stopped", snap.Status)
-	}
-	if snap.Title != "Track" || snap.Artist != "Artist" {
-		t.Errorf("the forced status dropped the track: %+v", snap)
-	}
-}
-
-// The daemon renders whole seconds, and a fractional position must truncate
+// Playback state uses whole seconds, and a fractional position must truncate
 // rather than round up into the next second.
 func TestWholeSecondsTruncatesAndRejectsNonFiniteValues(t *testing.T) {
 	tests := []struct {
@@ -259,16 +238,16 @@ func TestWholeSecondsTruncatesAndRejectsNonFiniteValues(t *testing.T) {
 func TestTrackName(t *testing.T) {
 	tests := []struct {
 		name string
-		snap snapshot
+		snap playback.State
 		want string
 	}{
-		{"both halves", snapshot{Artist: "Artist", Title: "Track"}, "Artist - Track"},
-		{"no artist", snapshot{Title: "Track"}, "Track"},
-		{"no title", snapshot{Artist: "Artist"}, "Artist"},
-		{"neither", snapshot{}, ""},
-		{"both halves and album", snapshot{Artist: "Artist", Title: "Track", Album: "Record"}, "Artist - Track (Record)"},
-		{"no artist with album", snapshot{Title: "Track", Album: "Record"}, "Track (Record)"},
-		{"album only", snapshot{Album: "Record"}, ""},
+		{"both halves", playback.State{Artist: "Artist", Title: "Track"}, "Artist - Track"},
+		{"no artist", playback.State{Title: "Track"}, "Track"},
+		{"no title", playback.State{Artist: "Artist"}, "Artist"},
+		{"neither", playback.State{}, ""},
+		{"both halves and album", playback.State{Artist: "Artist", Title: "Track", Album: "Record"}, "Artist - Track (Record)"},
+		{"no artist with album", playback.State{Title: "Track", Album: "Record"}, "Track (Record)"},
+		{"album only", playback.State{Album: "Record"}, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -279,10 +258,10 @@ func TestTrackName(t *testing.T) {
 	}
 }
 
-// The daemon refuses a snapshot that omits any of these keys, so the struct
-// must keep marshalling all of them even when their value is empty.
-func TestSnapshotMarshalsEveryDaemonField(t *testing.T) {
-	data, err := json.Marshal(snapshot{})
+// The persisted and diagnostic views read every field by name, so the state
+// struct must keep marshalling all of them even when their value is empty.
+func TestPlaybackStateMarshalsEveryField(t *testing.T) {
+	data, err := json.Marshal(playback.State{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +359,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 	if !reflect.DeepEqual(commands, wantCommands) {
 		t.Fatalf("manifest commands = %v, want %v", manifest.Commands, wantCommands)
 	}
-	diagnostics := &fakeDiagnosticsHost{snap: snapshot{Status: "playing"}, haveSnap: true}
+	diagnostics := &fakeDiagnosticsHost{snap: playback.State{Status: "playing"}, haveSnap: true}
 	for _, name := range manifest.Commands {
 		if _, handled, err := command("command."+name, diagnostics); !handled || err != nil {
 			t.Errorf("manifest declares %q, but the handler does not answer it", name)
@@ -399,7 +378,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 			t.Errorf("field %q has no label", field.Key)
 		}
 		if field.Secret {
-			t.Errorf("field %q is secret, but cliamp-rpcd reads config.toml only", field.Key)
+			t.Errorf("field %q is secret, but the plugin reads plain fields from Cliamp", field.Key)
 		}
 	}
 
@@ -429,7 +408,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 			t.Errorf("setup help for %q is empty", key)
 		}
 		if entry.Secret != nil && *entry.Secret {
-			t.Errorf("setup marks %q secret, but the daemon fallback reads config.toml only", key)
+			t.Errorf("setup marks %q secret, but the plugin reads plain fields from Cliamp", key)
 		}
 	}
 }

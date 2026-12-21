@@ -2,7 +2,7 @@ package tracklink
 
 // This file tests the refusal first and the translation second. Most of what it
 // asserts is that a path produces no link at all — every value a provider or a
-// player has actually handed this daemon, including the five self-hosted
+// player has actually handed the plugin, including the five self-hosted
 // providers whose stream URLs carry a live credential.
 
 import (
@@ -84,7 +84,7 @@ var refusedPaths = []struct {
 }
 
 // TestFindRefusesEveryPathWeMustNotPublish is the guard that matters most. Each
-// case is a value a provider or a player has actually handed this daemon, and
+// case is a value a provider or a player has actually handed the plugin, and
 // every one of them must come back unlinked: a local filesystem path, a radio
 // stream with no stable identity, and above all the self-hosted stream URLs,
 // which carry a live credential in the path itself.

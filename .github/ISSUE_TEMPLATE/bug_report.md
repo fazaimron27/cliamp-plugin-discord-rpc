@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: The plugin or daemon is not behaving as documented
+about: The plugin is not behaving as documented
 title: ""
 labels: bug
 assignees: ""
@@ -39,5 +39,5 @@ useful — delete this section rather than guessing at one.
 
 - OS:
 - Cliamp:
-- Plugin/daemon:
+- Plugin:
 - Evidence: <!-- reproduced with the steps above, or concluded from the code path -->

@@ -202,7 +202,7 @@ func TestEscapeLuceneQuotesMetacharacters(t *testing.T) {
 	}
 }
 
-// A found answer is held for the cache TTL, long enough that the daemon does
+// A found answer is held for the cache TTL, long enough that the plugin does
 // not ask again for a track it is still playing. A miss is held for the
 // shorter failure interval, so a catalog that gains the recording is retried
 // without a request on every track change.
@@ -257,7 +257,7 @@ func TestMusicBrainzRemembersSearchesAndMisses(t *testing.T) {
 
 // A 503 is the provider's busy answer, and it is retried once after the
 // interval. Two busy answers are reported rather than hidden, with the service
-// named so the daemon's log line says which catalog failed.
+// named so the plugin's log line says which catalog failed.
 func TestMusicBrainzRetriesA503Once(t *testing.T) {
 	busy := newSearchServer(t, func(w http.ResponseWriter, _ int) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -324,7 +324,7 @@ func (r roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Requests are paced, not merely issued: MusicBrainz allows one per second per
-// IP, and two tracks can overlap in the daemon. The sends are measured at the
+// IP, and two tracks can overlap in the plugin. The sends are measured at the
 // transport, where pacing acts; the tolerance covers the small scheduling
 // difference between the two calls, which load can widen by a few milliseconds
 // but never by the whole interval.
@@ -400,7 +400,7 @@ func TestMusicBrainzCoverLinksTheFrontImage(t *testing.T) {
 }
 
 // The archive answers 404 when it has no front image, which is an answer rather
-// than a failure. Any other non-success status is a failure, because the daemon
+// than a failure. Any other non-success status is a failure, because the plugin
 // does not know whether the image exists.
 func TestMusicBrainzCoverSeparatesAMissingImageFromAFailure(t *testing.T) {
 	cases := []struct {
@@ -515,7 +515,7 @@ func TestMusicBrainzRemembersCoverAnswers(t *testing.T) {
 	}
 }
 
-// The caches drop expired entries rather than growing for the daemon's
+// The caches drop expired entries rather than growing for the plugin's
 // lifetime. This is written inside the package because unbounded growth is a
 // property of the memory held, and nothing in the public API reports it.
 func TestMusicBrainzForgetsExpiredLookups(t *testing.T) {
@@ -562,7 +562,7 @@ func TestMusicBrainzForgetsExpiredLookups(t *testing.T) {
 	}
 }
 
-// A response that cannot be decoded is a failure, not a miss, so the daemon
+// A response that cannot be decoded is a failure, not a miss, so the plugin
 // reports it instead of silently publishing nothing.
 func TestMusicBrainzSearchReportsAMalformedResponse(t *testing.T) {
 	server := newSearchServer(t, func(w http.ResponseWriter, _ int) {
@@ -590,11 +590,11 @@ func TestMusicBrainzReportsABadRequest(t *testing.T) {
 	}
 }
 
-// The resolver can be asked about two tracks at once: the daemon starts a
-// lookup on a goroutine and a track change can start another before the first
-// has answered. The maps are shared state, so the caches must be safe under
-// that overlap. Run with -race, this is the guard that they are; without it, it
-// still proves the lookups return the right answers when they interleave.
+// The resolver can be asked about two tracks at once when a second lookup
+// starts before the first has answered. The maps are shared state, so the
+// caches must be safe under that overlap. Run with -race, this is the guard
+// that they are; without it, it still proves the lookups return the right
+// answers when they interleave.
 func TestMusicBrainzServesOverlappingLookups(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {

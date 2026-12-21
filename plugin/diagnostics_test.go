@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 )
 
 // fakeDiagnosticsHost is an in-memory host. Its Save keeps the record it is
@@ -19,7 +21,7 @@ import (
 type fakeDiagnosticsHost struct {
 	nowMS    int64
 	status   string
-	snap     snapshot
+	snap     playback.State
 	haveSnap bool
 	snapErr  error
 	record   diagnosticRecord
@@ -39,7 +41,7 @@ func (h *fakeDiagnosticsHost) Status() (string, error) {
 }
 
 // Snapshot returns the seeded snapshot.
-func (h *fakeDiagnosticsHost) Snapshot() (snapshot, bool, error) {
+func (h *fakeDiagnosticsHost) Snapshot() (playback.State, bool, error) {
 	return h.snap, h.haveSnap, h.snapErr
 }
 
@@ -65,7 +67,7 @@ func TestStatusReportsEveryDiagnosticField(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	host := &fakeDiagnosticsHost{
-		snap:     snapshot{Status: "playing"},
+		snap:     playback.State{Status: "playing"},
 		haveSnap: true,
 		record:   diagnosticRecord{LastPublishMS: publishMS},
 	}
@@ -111,7 +113,7 @@ func TestCheckPassesOnAHealthyPlugin(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	host := &fakeDiagnosticsHost{
-		snap:     snapshot{Status: "playing"},
+		snap:     playback.State{Status: "playing"},
 		haveSnap: true,
 		record:   diagnosticRecord{LastPublishMS: publishMS},
 	}
@@ -138,7 +140,7 @@ func TestCheckPassesOnAHealthyPlugin(t *testing.T) {
 func TestCheckNamesEachFailure(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	host := &fakeDiagnosticsHost{
-		snap:     snapshot{Status: "playing"},
+		snap:     playback.State{Status: "playing"},
 		haveSnap: true,
 		record:   diagnosticRecord{LastError: "publish failed"},
 	}
@@ -161,7 +163,7 @@ func TestRecordPublishThrottlesAnUnchangedHeartbeat(t *testing.T) {
 	lastDiagnosticsWriteMS = 0
 	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
 	host := &fakeDiagnosticsHost{nowMS: 1_000, status: "playing"}
-	snap := snapshot{Status: "playing"}
+	snap := playback.State{Status: "playing"}
 
 	if err := recordPublishAttempt(host, snap, true, nil); err != nil {
 		t.Fatal(err)
@@ -203,7 +205,7 @@ func TestRecordPublishClearsTheErrorAfterASuccess(t *testing.T) {
 		status: "playing",
 		record: diagnosticRecord{LastPublishMS: 4_000},
 	}
-	snap := snapshot{Status: "playing"}
+	snap := playback.State{Status: "playing"}
 
 	if err := recordPublishAttempt(host, snap, true, errors.New("publish failed")); err != nil {
 		t.Fatal(err)
@@ -230,7 +232,7 @@ func TestRecordPublishNotesAWithheldSnapshot(t *testing.T) {
 	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
 	host := &fakeDiagnosticsHost{nowMS: 2_000, status: "playing"}
 
-	if err := recordPublishAttempt(host, snapshot{}, false, errNoPlayerState); err != nil {
+	if err := recordPublishAttempt(host, playback.State{}, false, errNoPlayerState); err != nil {
 		t.Fatal(err)
 	}
 	if host.record.Publishable {
@@ -307,7 +309,7 @@ func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
 	view := diagnosticsView{
-		snap:     snapshot{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
+		snap:     playback.State{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
 		haveSnap: true,
 		record:   diagnosticRecord{LastPublishMS: publishMS},
 	}
@@ -328,7 +330,7 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 		t.Fatalf("screen rows = %v, want %v", got, want)
 	}
 
-	view.snap = snapshot{}
+	view.snap = playback.State{}
 	view.haveSnap = false
 	got = make(map[string]string)
 	for _, row := range diagnosticsScreenRows(view, false) {
@@ -345,7 +347,7 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 // Only the two declared commands are handled; an event method falls through to
 // the publish path.
 func TestCommandHandlesOnlyTheDeclaredMethods(t *testing.T) {
-	host := &fakeDiagnosticsHost{snap: snapshot{Status: "playing"}, haveSnap: true}
+	host := &fakeDiagnosticsHost{snap: playback.State{Status: "playing"}, haveSnap: true}
 	for _, method := range []string{"command.status", "command.check"} {
 		out, handled, err := command(method, host)
 		if !handled || err != nil {

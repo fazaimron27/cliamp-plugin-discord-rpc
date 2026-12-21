@@ -1,5 +1,4 @@
-// Package engine drives daemonless Discord Rich Presence inside the Wasm
-// guest.
+// Package engine drives Discord Rich Presence inside the Wasm plugin.
 //
 // The guest has one serialized callback budget, so every piece of work here is
 // incremental: one host IPC step or one HTTP fetch per callback, with the host
@@ -32,7 +31,7 @@ const (
 	dialRetryMax     = 15 * time.Second
 )
 
-// Config is the plugin config the daemonless path reads from Cliamp.
+// Config is the plugin config read from Cliamp.
 type Config struct {
 	ApplicationID string
 	LastFMAPIKey  string
@@ -64,7 +63,7 @@ type Callbacks struct {
 	OnPublish func(PublishResult)
 }
 
-// Engine is the incremental daemonless presence state machine.
+// Engine is the incremental presence state machine.
 type Engine struct {
 	cfg       Config
 	refresh   time.Duration
@@ -138,27 +137,6 @@ func New(cfg Config, host Host, callbacks Callbacks, now func() time.Time) *Engi
 	e.tracker = timelineTracker{nowUnix: func() int64 { return now().Unix() }}
 	return e
 }
-
-// CheckSupport probes whether the host provides the local IPC byte-stream
-// capability. It asks the host to close id zero, which is always an unknown id
-// and has no side effect; an unsupported host answers with an unknown-method or
-// permission error. The decision is made on the host response, never on a
-// Cliamp version string.
-func (e *Engine) CheckSupport() (bool, error) {
-	err := e.host.Close(0)
-	if err == nil {
-		return true, nil
-	}
-	if discord.IsUnsupported(err) {
-		return false, err
-	}
-	return true, nil
-}
-
-// Unsupported reports whether any IPC call revealed a host without the
-// byte-stream capability, which asks the entry point to fall back to the
-// published snapshot path.
-func (e *Engine) Unsupported() bool { return e.unsupported }
 
 // UpdateState accepts one playback snapshot and schedules the next step. Hidden
 // suppresses connection and publishing while still letting the engine clear a
@@ -310,18 +288,6 @@ func (e *Engine) Shutdown(now time.Time) {
 	e.activeHaveState = false
 }
 
-// Close releases the engine without trying to publish a clear. It is used when
-// a capability probe redirects the entry point to the daemon fallback.
-func (e *Engine) Close() {
-	e.quitting = true
-	e.cancelTimer()
-	_ = e.client.Close()
-	e.activeKey = ""
-	e.activeClear = false
-	e.activeState = playback.State{}
-	e.activeHaveState = false
-}
-
 func (e *Engine) call(result PublishResult) {
 	if e.callbacks.OnPublish != nil {
 		e.callbacks.OnPublish(result)
@@ -397,6 +363,7 @@ func (e *Engine) handleConnect(now time.Time, result discord.ConnectResult) {
 	case discord.ConnectUnsupported:
 		e.unsupported = true
 		e.cancelTimer()
+		e.host.Log("error", "local IPC unavailable; Cliamp v3.1.0 or newer with plugin local IPC support is required: "+result.Err.Error())
 	}
 }
 

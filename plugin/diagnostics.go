@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 )
 
 const (
@@ -20,8 +22,8 @@ const (
 	diagnosticsLabelWidth = 12
 )
 
-// errNoPlayerState explains a withheld snapshot, where the player answered but
-// had no status to publish.
+// errNoPlayerState explains withheld state, where the player answered but had
+// no status to publish.
 var errNoPlayerState = errors.New("no player state available")
 
 // lastDiagnosticsWriteMS is the host clock at the last store write. Cliamp
@@ -47,19 +49,19 @@ type diagnosticRecord struct {
 type diagnosticsHost interface {
 	Now() (int64, error)
 	Status() (string, error)
-	Snapshot() (snapshot, bool, error)
+	Snapshot() (playback.State, bool, error)
 	Load() (diagnosticRecord, error)
 	Save(diagnosticRecord) error
 }
 
 // diagnosticsView is one reading of the host, shared by both commands so each
-// host call happens once. A load or snapshot failure is carried beside the
-// value rather than aborting the report, because the report is what names the
+// host call happens once. A load or state failure is carried beside the value
+// rather than aborting the report, because the report is what names the
 // failure.
 type diagnosticsView struct {
 	record    diagnosticRecord
 	recordErr error
-	snap      snapshot
+	snap      playback.State
 	haveSnap  bool
 	snapErr   error
 }
@@ -86,8 +88,8 @@ func readDiagnostics(host diagnosticsHost) diagnosticsView {
 	return view
 }
 
-// publishable reports whether the plugin would publish a snapshot right now,
-// and why not when it would not.
+// publishable reports whether the plugin would publish state right now, and
+// why not when it would not.
 func (v diagnosticsView) publishable() (bool, string) {
 	if v.snapErr != nil {
 		return false, "read player state: " + v.snapErr.Error()
@@ -99,8 +101,9 @@ func (v diagnosticsView) publishable() (bool, string) {
 }
 
 // runStatus renders the status command's short table: the release, the current
-// status, whether a snapshot is publishable, and the last publish outcome. The live reading wins over the stored one, which
-// stands in only when the live reading has nothing to say.
+// status, whether state is publishable, and the last publish outcome. The live
+// reading wins over the stored one, which stands in only when the live reading
+// has nothing to say.
 func runStatus(host diagnosticsHost) (string, error) {
 	view := readDiagnostics(host)
 	ok, reason := view.publishable()
@@ -145,7 +148,7 @@ func runCheck(host diagnosticsHost) (string, error) {
 // file atomically on every write. A missing or broken store is returned to the
 // caller, which logs it without replacing the publish result that caused the
 // attempt.
-func recordPublishAttempt(host diagnosticsHost, snap snapshot, haveSnap bool, publishErr error) error {
+func recordPublishAttempt(host diagnosticsHost, snap playback.State, haveSnap bool, publishErr error) error {
 	now, err := host.Now()
 	if err != nil {
 		return err

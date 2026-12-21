@@ -1,9 +1,8 @@
 package artwork
 
-// This file is the HTTP seam for the Wasm plugin. The daemon uses net/http
-// directly, but a Wasm guest reaches the network through Cliamp's http host
-// service, so the catalog clients ask a Fetcher for one request at a time and
-// never open a socket themselves.
+// This file is the HTTP seam for the Wasm plugin. A Wasm guest reaches the
+// network through Cliamp's http host service, so the catalog clients ask a
+// Fetcher for one request at a time and never open a socket themselves.
 
 import (
 	"context"

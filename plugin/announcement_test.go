@@ -1,22 +1,26 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
+)
 
 // The announcement is what Cliamp shows after a publish. The gate lives here
-// rather than in the host handler, so a stopped or trackless snapshot can be
+// rather than in the host handler, so a stopped or trackless state can be
 // held to saying nothing without a Cliamp host.
 func TestAnnouncement(t *testing.T) {
 	tests := []struct {
 		name string
-		snap snapshot
+		snap playback.State
 		want string
 	}{
-		{"playing", snapshot{Status: "playing", Artist: "Artist", Title: "Track"}, "Broadcasting to Discord: Artist - Track"},
-		{"playing with album", snapshot{Status: "playing", Artist: "Artist", Title: "Track", Album: "Record"}, "Broadcasting to Discord: Artist - Track (Record)"},
-		{"paused", snapshot{Status: "paused", Artist: "Artist", Title: "Track"}, "Broadcasting to Discord: Artist - Track"},
-		{"stopped", snapshot{Status: "stopped", Artist: "Artist", Title: "Track"}, ""},
-		{"no status", snapshot{Artist: "Artist", Title: "Track"}, ""},
-		{"no track", snapshot{Status: "playing"}, ""},
+		{"playing", playback.State{Status: "playing", Artist: "Artist", Title: "Track"}, "Broadcasting to Discord: Artist - Track"},
+		{"playing with album", playback.State{Status: "playing", Artist: "Artist", Title: "Track", Album: "Record"}, "Broadcasting to Discord: Artist - Track (Record)"},
+		{"paused", playback.State{Status: "paused", Artist: "Artist", Title: "Track"}, "Broadcasting to Discord: Artist - Track"},
+		{"stopped", playback.State{Status: "stopped", Artist: "Artist", Title: "Track"}, ""},
+		{"no status", playback.State{Artist: "Artist", Title: "Track"}, ""},
+		{"no track", playback.State{Status: "playing"}, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -28,8 +32,8 @@ func TestAnnouncement(t *testing.T) {
 }
 
 // The duration is a product choice, not a host limit: 20 is what the README
-// documents and what the Lua half sends, and it stays under Cliamp's 60-second
-// clamp so the host does not shorten it.
+// documents, and it stays under Cliamp's 60-second clamp so the host does not
+// shorten it.
 func TestAnnouncementDuration(t *testing.T) {
 	if announcementSecs != 20 {
 		t.Fatalf("announcementSecs = %d, want 20", announcementSecs)

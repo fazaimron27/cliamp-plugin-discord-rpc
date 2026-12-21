@@ -28,7 +28,8 @@ beats one inferred from reading.
 <!-- Paste the output, not a claim that you ran it. -->
 
 ```sh
-gofmt -l .
+test -z "$(gofmt -l plugin)"
+cd plugin
 go vet ./...
 go test -race -count=1 ./...
 ```
@@ -50,8 +51,8 @@ where scope is drawn; deleting it says you looked and found nothing.
 
 ## Notes
 
-- [ ] No version-shaped string added to README.md, docs/building.md or
-      docs/installing-windows.md — the release-pin guard scans those by name
+- [ ] No version-shaped string added to README.md or docs/building.md — the
+      release-pin guard scans those by name
 - [ ] Added prose is within the 80-column bound in docs/comments.md
 - [ ] If this touches a release pin, every pin moved together — see
       `docs/releasing.md`

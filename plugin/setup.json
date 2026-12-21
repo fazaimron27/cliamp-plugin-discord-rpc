@@ -1,7 +1,8 @@
 {
   "intro": "Share what you're listening to on Discord, live from Cliamp.",
   "needs": [
-    "Cliamp with plugin local IPC support",
+    "Cliamp v3.1.0 or newer with plugin local IPC support",
+    "A matching [plugins] allowed_ipc entry in Cliamp's config.toml",
     "The Discord desktop client, signed in"
   ],
   "next": "Play a track, then run cliamp plugins call discord-rpc check.",
