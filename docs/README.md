@@ -21,6 +21,7 @@ Start with the [README](../README.md) to install and use the plugin.
   pins, checklist, and compatibility.
 - **Third-party terms:** [Third-party notices](../THIRD_PARTY_NOTICES.md) —
   external services, data used, and licenses.
+- **Project license:** [MIT License](../LICENSE).
 
 ## Document map
 

@@ -110,7 +110,7 @@ plugin reconnects when Discord restarts.
 published, the last successful publish, and the last error:
 
 ```text
-plugin        3.0.0
+plugin        3.1.0
 status        playing
 publishable   yes
 last publish  2026-12-13T05:30:00Z
@@ -282,3 +282,8 @@ See the [documentation index](docs/README.md), or jump directly to:
 - [Comment convention](docs/comments.md) — Go comment rules for reviewers.
 - [Migrating to 3.0](docs/migrating-to-3.0.md) — upgrade from 2.x; daemon cleanup.
 - [Third-party notices](THIRD_PARTY_NOTICES.md) — external services and terms.
+- [MIT License](LICENSE) — project license.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

@@ -14,7 +14,7 @@ import (
 const (
 	// UserAgent identifies the plugin in requests to public catalog and
 	// provider services.
-	UserAgent = "cliamp-discord-rpc/3.0.0"
+	UserAgent = "cliamp-discord-rpc/3.1.0"
 	// MaxResponseSize caps how much of any catalog response is retained.
 	MaxResponseSize = 1 << 20
 	// FailureRetry is how long a missing answer stands before it is asked
