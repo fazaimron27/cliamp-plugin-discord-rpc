@@ -1,4 +1,4 @@
-package tracklink
+package provider
 
 // This file tests the refusal first and the translation second. Most of what it
 // asserts is that a path produces no link at all — every value a provider or a
@@ -554,14 +554,14 @@ func TestArtistSearchRefusesAnEmptyName(t *testing.T) {
 }
 
 // linkablePaths is one path per shape Find accepts. It is the accept side of
-// refusedPaths, and it exists for the guard below rather than for its own
+// refusedPaths, and it exists for the guards below rather than for its own
 // assertions: every row must still be accepted, and the provider it yields
-// must either offer an artist search or be named in routeLessProviders.
+// must have an artist decision in its definition.
 //
 // Adding a provider to Find means adding its row here. That one duplicated
 // path per provider is deliberate — the assertions on the exact URL belong to
 // the test for the mechanism that builds it, while this list only asks which
-// providers exist, which is the question the guard needs answered.
+// providers exist, which is the question the guards need answered.
 var linkablePaths = []struct {
 	name string
 	path string
@@ -581,24 +581,10 @@ var linkablePaths = []struct {
 	{"mixcloud page", "https://www.mixcloud.com/artist/show"},
 }
 
-// routeLessProviders names the providers that deliberately have no artist
-// search route, each with the reason. It is a list rather than a hole in the
-// guard: a provider that is neither routed nor named here fails it, and a
-// provider named here still has to say why. Four of the five providers this
-// work links have no confirmed route, so this list starts empty and fills.
-var routeLessProviders = map[string]string{
-	tidalName:    "no search route confirmed; the artist falls back to Last.fm",
-	yandexName:   "no search route confirmed; the artist falls back to Last.fm",
-	neteaseName:  "no search route confirmed; the artist falls back to Last.fm",
-	mixcloudName: "no search route confirmed; the artist falls back to Last.fm",
-	qobuzName:    "no search route confirmed; the artist falls back to Last.fm",
-}
-
-// TestEveryLinkableProviderHasAnArtistRoute is the guard that closes the one
-// direction the two tables could drift in. The artist search test drives Find
-// and then ArtistSearch, so a route that is removed or renamed fails there; a
-// provider added to Find with no route failed nothing at all, and would put a
-// provider track link on the card beside a Last.fm artist link.
+// TestEveryLinkableProviderHasAnArtistRoute drives the accept corpus and
+// checks the artist decision owned by the provider definition. A routed
+// provider must offer a search, while a route-less provider must carry an
+// explicit catalog-only reason rather than being omitted from the registry.
 func TestEveryLinkableProviderHasAnArtistRoute(t *testing.T) {
 	for _, testCase := range linkablePaths {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -606,59 +592,83 @@ func TestEveryLinkableProviderHasAnArtistRoute(t *testing.T) {
 			if !ok {
 				t.Fatalf("Find(%q) ok=false; want a link", testCase.path)
 			}
-			if _, hasRoute := link.ArtistSearch("AC/DC"); hasRoute {
+			definition, ok := definitionNamed(link.Provider)
+			if !ok {
+				t.Fatalf("%s has no provider definition", link.Provider)
+			}
+			if definition.ArtistSearch != nil {
+				if _, hasRoute := link.ArtistSearch("AC/DC"); !hasRoute {
+					t.Fatalf("%s has an artist route but Find resulted in no search", link.Provider)
+				}
 				return
 			}
-			reason, documented := routeLessProviders[link.Provider]
-			if !documented {
-				t.Fatalf("%s has no artist route and is not in routeLessProviders", link.Provider)
-			}
-			if strings.TrimSpace(reason) == "" {
-				t.Fatalf("%s is in routeLessProviders with no reason given", link.Provider)
+			if strings.TrimSpace(definition.RouteLessReason) == "" {
+				t.Fatalf("%s has no artist route and no route-less reason", link.Provider)
 			}
 		})
 	}
 }
 
-// TestEveryProviderFindCanNameHasAnArtistRoute closes the direction the corpus
-// guard above cannot see.
-//
-// TestEveryLinkableProviderHasAnArtistRoute drives linkablePaths, so what it
-// covers is the corpus rather than the dispatch table: a provider added to a
-// table with no row there is invisible to it. This guard reads the tables
-// themselves — the URI translations and the page providers — so a provider
-// added to either is measured in the same commit, corpus row or not.
-//
-// It cannot see a provider named inside a function rather than a table. The
-// video switch and the NetEase builder name theirs in code, and those two
-// reach a card only through a corpus row, which the guard above requires to
-// be routed. So the gap that remains is a provider added in one of those two
-// places with no corpus row, and it is written here rather than left to be
-// found.
-func TestEveryProviderFindCanNameHasAnArtistRoute(t *testing.T) {
-	named := map[string]bool{}
-	for _, translation := range uriTranslations {
-		named[translation.provider] = true
+// definitionNamed returns the registry entry with the given display name.
+func definitionNamed(name string) (Definition, bool) {
+	for _, definition := range definitions {
+		if definition.Name == name {
+			return definition, true
+		}
 	}
-	for _, provider := range pageProviders {
-		named[provider.provider] = true
+	return Definition{}, false
+}
+
+// TestEveryLinkableDefinitionIsExercisedByAPositivePath closes the direction
+// the corpus test above cannot see: a linkable definition added to the
+// registry with no accepted path would be invisible to the corpus. The corpus
+// is the accept side of refusedPaths, and this guard requires it to name every
+// linkable provider. The exact-URL tests cover the mechanisms; this one asks
+// whether every registry source is reachable.
+func TestEveryLinkableDefinitionIsExercisedByAPositivePath(t *testing.T) {
+	seen := make(map[string]bool)
+	for _, testCase := range linkablePaths {
+		target := Resolve(testCase.path)
+		if !target.HasLink {
+			t.Fatalf("Resolve(%q) has no link; want %s", testCase.path, testCase.name)
+		}
+		seen[target.Link.Provider] = true
 	}
-	if len(named) == 0 {
-		t.Fatal("the dispatch tables named no provider; this guard walks nothing")
+	for _, definition := range definitions {
+		if definition.Status != StatusLinkable {
+			continue
+		}
+		if !seen[definition.Name] {
+			t.Errorf("%s is linkable but has no accepted path in linkablePaths", definition.Name)
+		}
 	}
-	for name := range named {
-		t.Run(name, func(t *testing.T) {
-			if _, hasRoute := artistSearchRoutes[name]; hasRoute {
+}
+
+// TestEveryLinkableDefinitionHasAnArtistDecision walks the registry itself,
+// not the corpus, so a linkable definition added in one place is measured in
+// the same change. A provider cannot be linkable without either an artist
+// search route or an explicit catalog-only reason, and a non-linkable entry
+// cannot silently carry an artist route.
+func TestEveryLinkableDefinitionHasAnArtistDecision(t *testing.T) {
+	for _, definition := range definitions {
+		t.Run(definition.Name, func(t *testing.T) {
+			link := Link{Provider: definition.Name}
+			_, hasRoute := link.ArtistSearch("AC/DC")
+			if definition.Status != StatusLinkable {
+				if hasRoute {
+					t.Fatal("non-linkable definition has an artist search route")
+				}
 				return
 			}
-			reason, documented := routeLessProviders[name]
-			if !documented {
-				t.Fatalf("%s is named by Find and has no artist route; add one "+
-					"to artistSearchRoutes or name it in routeLessProviders "+
-					"with a reason", name)
+			if hasRoute != (definition.ArtistSearch != nil) {
+				t.Fatalf("ArtistSearch route = %v; definition has route = %v",
+					hasRoute, definition.ArtistSearch != nil)
 			}
-			if strings.TrimSpace(reason) == "" {
-				t.Fatalf("%s is in routeLessProviders with no reason given", name)
+			if definition.ArtistSearch == nil && strings.TrimSpace(definition.RouteLessReason) == "" {
+				t.Fatal("linkable definition has no artist route and no route-less reason")
+			}
+			if definition.ArtistSearch != nil && strings.TrimSpace(definition.RouteLessReason) != "" {
+				t.Fatal("definition declares both an artist route and a route-less reason")
 			}
 		})
 	}

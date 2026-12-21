@@ -98,9 +98,10 @@ allowlisted artwork hosts:
 `p4.music.126.net`, and `i1.sndcdn.com` through `i4.sndcdn.com`.
 
 The host match is exact after lowercasing; a suffix match would accept a
-lookalike domain. Podcast artwork from a publisher's feed, self-hosted server
-covers, and embedded `file://` art are therefore refused and fall through to
-the catalogs. The allowlist grows only for a host whose URLs are public by
+lookalike domain. The allowlist and each host's provider owner live in
+`internal/provider`. Podcast artwork from a publisher's feed, self-hosted
+server covers, and embedded `file://` art are therefore refused and fall
+through to the catalogs. The allowlist grows only for a host whose URLs are public by
 construction and confirmed against a real response.
 
 **SoundCloud oEmbed.** Only a SoundCloud track page asks SoundCloud's public
@@ -192,31 +193,39 @@ error changes, and clears the latch when catalog pages resolve.
 
 ## Provider support
 
-The providers Cliamp offers and what the card does with each:
+The providers Cliamp offers and what the card does with each. The closed
+inventory in `internal/provider` names all 26 sources, owns each linkable
+source's URL and cover-host policy, and records a status and reason for every
+source that must not publish a link.
 
-| Provider | Artwork | Track link | Artist link |
-| --- | --- | --- | --- |
-| Spotify | from Cliamp | provider page | provider search |
-| YouTube | video thumbnail | provider page | provider search |
-| YouTube Music | video thumbnail | provider page | provider search |
-| SoundCloud | SoundCloud oEmbed | provider page | provider search |
-| Tidal | from Cliamp | provider page | catalog |
-| Yandex Music | from Cliamp | provider page | catalog |
-| Qobuz | from Cliamp | provider page | catalog |
-| NetEase | from Cliamp | provider page | catalog |
-| Mixcloud | from Cliamp | provider page | catalog |
-| Local | MusicBrainz | — | catalog |
-| Podcasts | Last.fm only | — | catalog |
-| Radio | MusicBrainz | — | catalog |
-| Navidrome | MusicBrainz | — | catalog |
-| Lyrion | MusicBrainz | — | catalog |
-| Plex | MusicBrainz | — | catalog |
-| Jellyfin | MusicBrainz | — | catalog |
-| Emby | MusicBrainz | — | catalog |
-| Audiobookshelf | MusicBrainz | — | catalog |
-| Bandcamp | MusicBrainz | — | catalog |
-| Telegram | MusicBrainz | — | catalog |
-| iBroadcast | MusicBrainz | — | catalog |
+| Category | Provider | Artwork | Track link | Artist link |
+| --- | --- | --- | --- | --- |
+| Streaming | Spotify | from Cliamp | provider page | provider search |
+| Streaming | YouTube | video thumbnail | provider page | provider search |
+| Streaming | YouTube Music | video thumbnail | provider page | provider search |
+| Streaming | SoundCloud | SoundCloud oEmbed | provider page | provider search |
+| Streaming | Tidal | from Cliamp | provider page | catalog |
+| Streaming | Yandex Music | from Cliamp | provider page | catalog |
+| Streaming | Qobuz | from Cliamp | provider page | catalog |
+| Streaming | NetEase | from Cliamp | provider page | catalog |
+| Streaming | Mixcloud | from Cliamp | provider page | catalog |
+| Streaming | iBroadcast | MusicBrainz | — | catalog |
+| Streaming | Telegram | MusicBrainz | — | catalog |
+| Streaming | Bandcamp | MusicBrainz | — | catalog |
+| Streaming | Bilibili | MusicBrainz | — | catalog |
+| Self-hosted | Plex | MusicBrainz | — | catalog |
+| Self-hosted | Jellyfin | MusicBrainz | — | catalog |
+| Self-hosted | Emby | MusicBrainz | — | catalog |
+| Self-hosted | Navidrome | MusicBrainz | — | catalog |
+| Self-hosted | Lyrion | MusicBrainz | — | catalog |
+| Self-hosted | Audiobookshelf | MusicBrainz | — | catalog |
+| Local | Local files | MusicBrainz | — | catalog |
+| Local | M3U and PLS | per entry | per entry | per entry |
+| Local | SSH | MusicBrainz | — | catalog |
+| Radio | Internet radio | MusicBrainz | — | catalog |
+| Radio | cliamp radio | MusicBrainz | — | catalog |
+| Podcasts | Podcasts | Last.fm only | — | catalog |
+| Podcasts | Xiaoyuzhou | Last.fm only | — | catalog |
 
 `from Cliamp` is the cover the playback state carries on an allowlisted host.
 `video thumbnail` is derived from the video id. `SoundCloud oEmbed` is the
@@ -225,17 +234,23 @@ keyless provider-specific image is available: the card uses a publishable
 player cover if one exists, then a Last.fm image when a key resolves one, then
 an album-level Cover Art Archive image. `Last.fm only` means a podcast episode,
 which MusicBrainz does not catalog; without a Last.fm image the card falls back
-to the configured asset. In a link column, `catalog` is Last.fm's exact page
+to the configured asset. `per entry` applies to an M3U or PLS playlist, which
+has no identity of its own: Cliamp resolves each entry to its own playback path
+(a local file, a stream URL, or a provider URL), and each entry gets that
+path's artwork and links. In a link column, `catalog` is Last.fm's exact page
 when a key resolves one, then MusicBrainz's exact page or its search, so the
 artist stays linkable without a key. `provider search` is the service's own
 search for the artist's name. A dash means no public provider page is
 published: a local file has no public page, a podcast episode and a radio
-stream have no stable public identity, and private or self-hosted library
-paths resolve through URLs that can carry a live credential. `Radio` covers
-Cliamp's built-in channels as well as your own stations. `YouTube (All)` is
-Cliamp's third YouTube choice and uses the same video URL and card treatment
-as YouTube; it lists every playlist, music and video alike, while YouTube and
-YouTube Music keep to one kind each.
+stream have no stable public identity, and private or self-hosted library paths
+resolve through URLs that can carry a live credential. Bilibili paths can carry
+a public video URL, but its canonical URL rule and a public thumbnail host have
+not been verified yet; Xiaoyuzhou's episode page is resolved to a CDN audio URL
+before the plugin sees it, so that public page identity is lost. `Internet
+radio` covers your own stations, and `cliamp radio` covers Cliamp's built-in
+channels. `YouTube (All)` is Cliamp's third YouTube choice and uses the same
+video URL and card treatment as YouTube; it lists every playlist, music and
+video alike, while YouTube and YouTube Music keep to one kind each.
 
 ## Card links
 
@@ -277,8 +292,9 @@ because a player using that provider should send the artist link to the same
 service as the title and artwork.
 
 Public links are produced by allowlists rather than by rewriting untrusted
-values. `internal/tracklink` recognizes three mechanisms, each guaranteeing
-less than the one before it:
+values. `internal/provider` holds the closed registry of all Cliamp sources;
+its linkable entries recognize three mechanisms, each guaranteeing less than
+the one before it:
 
 - **URI translation:** `spotify:track:<id>`, `spotify:episode:<id>`,
   `tidal://track/<id>`, `yandex:track:<id>`, and `qobuz://track/<id>` are

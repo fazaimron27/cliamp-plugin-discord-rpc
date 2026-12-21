@@ -111,7 +111,7 @@ cliamp-plugin-discord-rpc/
 │   │   ├── engine/           incremental presence state machine
 │   │   ├── playback/         state contract and keys
 │   │   ├── presence/         Discord activity payload builder
-│   │   └── tracklink/        path allowlists and public link mapping
+│   │   └── provider/         source registry, path and cover-host allowlists
 │   └── sdk/
 │       └── abi_wasip1.go     ABI 1 guest marshalling and exports
 └── THIRD_PARTY_NOTICES.md
@@ -149,10 +149,10 @@ The guest module under `plugin/` implements the plugin:
   `connection.go` (connect and request outcomes), `timeline.go` (anchor
   tracking), and `warnings.go` (latches).
 - `plugin/internal/artwork` resolves artwork and catalog pages. `allowlist.go`
-  validates carried artwork URLs against the host allowlist, `fetch.go` is the
-  host HTTP seam, `resolver.go` and `lookup.go` merge sources, and
-  `lastfm.go`, `soundcloud.go`, and `musicbrainz.go` implement the providers
-  and caches.
+  delegates carried-cover validation to the provider cover-host gate,
+  `fetch.go` is the host HTTP seam, `resolver.go` and `lookup.go` merge sources,
+  and `lastfm.go`, `soundcloud.go`, and `musicbrainz.go` implement the catalogs
+  and provider-specific oEmbed source and caches.
 - `plugin/internal/diagnostics` owns the identity-free record in `record.go`,
   the shared live reading in `view.go`, command reports in `commands.go`, and
   screen/tabular formatting in `render.go`.
@@ -160,9 +160,15 @@ The guest module under `plugin/` implements the plugin:
   patterns in `endpoints.go`, frame encoding/decoding in `frame.go`, and
   handshake, request correlation, ping/pong, read buffering, and reconnect
   selection in `client.go`.
-- `plugin/internal/playback`, `plugin/internal/presence`, and
-  `plugin/internal/tracklink` are shared state, Discord activity payload, and
-  public link rules with no host dependency.
+- `plugin/internal/playback` and `plugin/internal/presence` are shared state and
+  Discord activity payload with no host dependency. `plugin/internal/provider`
+  is the pure closed 26-source registry: each linkable provider's rules live
+  in its own file (`spotify.go`, `tidal.go`, `youtube.go`, `soundcloud.go`,
+  etc.), `registry.go` lists them in resolution order, `match.go` holds the
+  shared allowlist mechanisms, and `inventory.go` records the non-linkable
+  sources with their refusal reasons. It owns per-source path matchers,
+  derived thumbnails, artist search decisions, and cover-host allowlists, with
+  no network, cache, or host dependency.
 - `plugin/sdk/abi_wasip1.go` implements ABI 1 on the guest side: host-call
   marshalling and the exported `alloc`, `handle`, and `render` entry points.
 
@@ -200,7 +206,7 @@ is allowed to see:
   only the exported surface, so a rename or removed symbol inside the package
   cannot silently keep it passing — this is where a contract test belongs;
 - the **package itself** (`artwork`, `diagnostics`, `discord`, `engine`,
-  `tracklink`, `main`) is for tests that use internals or unexported values.
+  `provider`, `main`) is for tests that use internals or unexported values.
 
 Tests for the root package include:
 
@@ -220,8 +226,9 @@ Tests for the root package include:
 Package tests cover artwork resolution and caches, diagnostics record and
 rendering, Discord framing and client lifecycle, engine state transitions with
 injected clocks, timers, and HTTP/IPC hosts, playback and presence contracts,
-and path-to-link allowlists. CI runs formatting, `go test ./...`, `go vet
-./...`, and a `GOOS=wasip1 GOARCH=wasm` guest build; `plugin/` is a nested
-module, so all commands run from that directory. With a Cliamp v3.1.0 or newer
-build and a mock Discord socket or a running Discord client, the plugin can be
-exercised end-to-end; Cliamp's own host tests cover the raw IPC service itself.
+and provider inventory, path-to-link allowlists, and cover-host ownership. CI
+runs formatting, `go test ./...`, `go vet ./...`, and a
+`GOOS=wasip1 GOARCH=wasm` guest build; `plugin/` is a nested module, so all
+commands run from that directory. With a Cliamp v3.1.0 or newer build and a
+mock Discord socket or a running Discord client, the plugin can be exercised
+end-to-end; Cliamp's own host tests cover the raw IPC service itself.

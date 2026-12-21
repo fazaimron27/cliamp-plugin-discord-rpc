@@ -18,7 +18,7 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/discord"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/presence"
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // TimerID is the single host timer the engine keeps armed for its next step.
@@ -77,7 +77,7 @@ type Engine struct {
 	now       func() time.Time
 
 	state     playback.State
-	target    tracklink.Target
+	target    provider.Target
 	haveState bool
 	hidden    bool
 	tracker   timelineTracker
@@ -155,7 +155,7 @@ func (e *Engine) UpdateState(state playback.State, hidden bool, now time.Time) {
 	e.applyHidden(hidden)
 	state = e.tracker.Accept(state)
 	e.state = state
-	e.target = tracklink.Resolve(state.Path)
+	e.target = provider.Resolve(state.Path)
 	e.haveState = true
 	if !hidden && state.IsPlaying() {
 		e.triedDiscord = true

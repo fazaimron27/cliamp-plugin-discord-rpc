@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 const (
@@ -49,7 +49,7 @@ func NewCTA(label, target string) (Button, error) {
 	if strings.IndexFunc(target, unicode.IsSpace) >= 0 {
 		return Button{}, fmt.Errorf("cta_url must not contain whitespace")
 	}
-	parsed, ok := tracklink.PublishableHTTPS(target)
+	parsed, ok := provider.PublishableHTTPS(target)
 	if !ok || parsed.Hostname() == "" {
 		return Button{}, fmt.Errorf("cta_url must be an HTTPS URL with a host and no embedded credentials")
 	}

@@ -16,7 +16,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // Request identifies the track whose artwork is wanted. It carries the path
@@ -32,7 +32,7 @@ type Request struct {
 	// Target, when non-nil, is an already resolved reading of Path. The engine
 	// supplies it so starting a lookup does not validate the same state twice.
 	// A nil value makes the resolver resolve Path itself.
-	Target *tracklink.Target
+	Target *provider.Target
 	// Covered reports that the card already has a provider track page and a
 	// usable image. A true value publishes the known image without asking
 	// Last.fm, SoundCloud, or MusicBrainz, whose track pages are shadowed by
@@ -55,7 +55,7 @@ type Request struct {
 // Art Archive, an album-level image.
 type Resolver struct {
 	// Derived overrides the path-derived thumbnail source. A nil value uses the
-	// thumbnail from tracklink.Resolve, which is what an engine wants; a
+	// thumbnail from provider.Resolve, which is what an engine wants; a
 	// function returning false lets a test model a path with no free image.
 	Derived func(string) (string, bool)
 	// LastFM supplies the track and artist pages, and an image when its key has
@@ -119,7 +119,7 @@ func (r Resolver) Resolve(ctx context.Context, request Request, report func(Trac
 }
 
 // derived reports the thumbnail the playback path identifies, if any.
-func (r Resolver) derived(path string, target tracklink.Target) (string, bool) {
+func (r Resolver) derived(path string, target provider.Target) (string, bool) {
 	if r.Derived != nil {
 		return r.Derived(path)
 	}

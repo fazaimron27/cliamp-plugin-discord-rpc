@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 const (
@@ -302,7 +302,7 @@ func (r *LastFM) Enabled() bool {
 // a URL is republished with nothing else checking it, so "https:///x" has to
 // be refused here rather than by an allowlist downstream.
 func lastFMURL(raw string) string {
-	parsed, ok := tracklink.PublishableHTTPS(raw)
+	parsed, ok := provider.PublishableHTTPS(raw)
 	if !ok || parsed.Hostname() == "" {
 		return ""
 	}

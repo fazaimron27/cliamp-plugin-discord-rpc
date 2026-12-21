@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // StepResult is one increment of a lookup. Report carries the merged answer
@@ -41,7 +41,7 @@ type Lookup struct {
 	resolver Resolver
 	request  Request
 	stage    int
-	target   tracklink.Target
+	target   provider.Target
 
 	info              TrackInfo
 	hasDerived        bool
@@ -70,7 +70,7 @@ func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 	if request.Target != nil {
 		lookup.target = *request.Target
 	} else {
-		lookup.target = tracklink.Resolve(request.Path)
+		lookup.target = provider.Resolve(request.Path)
 	}
 	image, hasDerived := r.derived(request.Path, lookup.target)
 

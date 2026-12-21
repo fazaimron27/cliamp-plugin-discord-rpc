@@ -9,7 +9,7 @@ package artwork
 // match.
 //
 // Only a SoundCloud track asks. Every other path is refused by
-// tracklink.SoundCloudTrack before a request is built, so this source costs
+// provider.SoundCloudTrack before a request is built, so this source costs
 // nothing on the cards it cannot help. A result is remembered like the other
 // catalogs: a URL for an hour, its absence for thirty seconds. A 404 is "no
 // art", a 5xx is a named failure, and both are left to the caller to report.
@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 const (
@@ -99,7 +99,7 @@ func NewSoundCloud(options ...SoundCloudOption) *SoundCloud {
 // allowlist is what keeps a redirect or a reworded field from putting an
 // unverified destination on the card.
 func (r *SoundCloud) Artwork(ctx context.Context, path string) (string, error) {
-	trackURL, ok := tracklink.SoundCloudTrack(path)
+	trackURL, ok := provider.SoundCloudTrack(path)
 	if !ok {
 		return "", nil
 	}
@@ -107,7 +107,7 @@ func (r *SoundCloud) Artwork(ctx context.Context, path string) (string, error) {
 }
 
 // artwork performs the lookup for an already validated SoundCloud track page,
-// so a caller holding a tracklink.Target does not parse the path again.
+// so a caller holding a provider.Target does not parse the path again.
 func (r *SoundCloud) artwork(ctx context.Context, trackURL string) (string, error) {
 	if image, ok := r.remembered(trackURL); ok {
 		return image, nil
