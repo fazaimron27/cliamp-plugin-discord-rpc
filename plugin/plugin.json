@@ -56,6 +56,14 @@
     {
       "key": "large_text",
       "label": "Large image text"
+    },
+    {
+      "key": "cta_label",
+      "label": "Custom button label"
+    },
+    {
+      "key": "cta_url",
+      "label": "Custom button URL"
     }
   ]
 }

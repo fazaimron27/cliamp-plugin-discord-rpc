@@ -127,15 +127,13 @@ type TrackInfo struct {
 	TrackURL  string
 	ArtistURL string
 	// Source names the catalog TrackURL and ArtistURL came from, so the card's
-	// button can say which service it opens. It is empty when neither page was
-	// supplied, and Last.fm's lookup sets it only when it found pages.
+	// links retain their origin. It is empty when neither page was supplied, and
+	// Last.fm's lookup sets it only when it found pages.
 	Source string
 }
 
 // SourceLastFM and SourceMusicBrainz name the two catalogs that can supply the
-// track and artist pages. Their button carries the same "Open in" verb as every
-// other destination: the page is opened rather than played, and the verb claims
-// nothing about playback.
+// track and artist pages.
 const (
 	SourceLastFM      = "Last.fm"
 	SourceMusicBrainz = "MusicBrainz"

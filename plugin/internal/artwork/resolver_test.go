@@ -466,8 +466,8 @@ func musicBrainzResidue(t *testing.T) (resolver *MusicBrainz, baseURL string, re
 
 // A track no provider page covers is the residue this lookup exists for: a
 // keyless install gets the recording and artist pages and an album-level cover
-// from one search and one cover check, and the answer names MusicBrainz so the
-// card's button can say where it goes.
+// from one search and one cover check, and the answer names MusicBrainz as the
+// source of those pages.
 func TestResolverUsesMusicBrainzForAKeylessResidueTrack(t *testing.T) {
 	musicBrainz, baseURL, requests := musicBrainzResidue(t)
 	resolver := Resolver{

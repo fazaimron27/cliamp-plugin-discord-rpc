@@ -18,6 +18,12 @@
     },
     "large_text": {
       "help": "Text shown under the large image. Leave blank for the default."
+    },
+    "cta_label": {
+      "help": "Optional. Label for a custom first button (1-32 characters). Set both label and URL; leave both blank to omit the button."
+    },
+    "cta_url": {
+      "help": "Optional. HTTPS URL for the custom first button (up to 512 characters). Requires cta_label."
     }
   }
 }
