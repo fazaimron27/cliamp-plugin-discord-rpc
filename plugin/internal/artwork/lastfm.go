@@ -163,29 +163,29 @@ type LastFM struct {
 	known map[string]lookup
 }
 
-// Option customizes a Last.fm resolver. The defaults are suitable for normal
+// LastFMOption customizes a Last.fm resolver. The defaults are suitable for normal
 // use; options are useful for proxies, custom transports, and tests.
-type Option func(*LastFM)
+type LastFMOption func(*LastFM)
 
-// WithEndpoint overrides the Last.fm API endpoint.
-func WithEndpoint(endpoint string) Option {
+// WithLastFMEndpoint overrides the Last.fm API endpoint.
+func WithLastFMEndpoint(endpoint string) LastFMOption {
 	return func(resolver *LastFM) { resolver.endpoint = endpoint }
 }
 
-// WithFetcher overrides the host HTTP fetcher used for artwork requests.
-func WithFetcher(fetcher Fetcher) Option {
+// WithLastFMFetcher overrides the host HTTP fetcher used for artwork requests.
+func WithLastFMFetcher(fetcher Fetcher) LastFMOption {
 	return func(resolver *LastFM) { resolver.fetcher = fetcher }
 }
 
-// WithClock overrides the clock that decides when a remembered lookup expires.
-func WithClock(now func() time.Time) Option {
+// WithLastFMClock overrides the clock that decides when a remembered lookup expires.
+func WithLastFMClock(now func() time.Time) LastFMOption {
 	return func(resolver *LastFM) { resolver.now = now }
 }
 
 // NewLastFM returns a resolver for the given API key. The options override the
 // defaults it sets up: Last.fm's public track.getInfo endpoint, an HTTP client
 // with a four-second timeout, and the real clock.
-func NewLastFM(apiKey string, options ...Option) *LastFM {
+func NewLastFM(apiKey string, options ...LastFMOption) *LastFM {
 	resolver := &LastFM{
 		apiKey:   apiKey,
 		endpoint: "https://ws.audioscrobbler.com/2.0/",

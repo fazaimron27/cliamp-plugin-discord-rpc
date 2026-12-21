@@ -1,4 +1,4 @@
-package main
+package diagnostics
 
 // This file holds the diagnostics commands to their output and the durable
 // record to its throttle rule. The record is what survives a restart, so the
@@ -16,42 +16,44 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 )
 
-// fakeDiagnosticsHost is an in-memory host. Its Save keeps the record it is
-// given, which is also the store round trip the real host performs.
-type fakeDiagnosticsHost struct {
-	nowMS    int64
-	status   string
-	snap     playback.State
-	haveSnap bool
-	snapErr  error
-	record   diagnosticRecord
-	loadErr  error
-	saveErr  error
-	saves    int
+const testVersion = "3.0.0"
+
+// fakeHost is an in-memory host. Its Save keeps the record it is given, which
+// is also the store round trip the real host performs.
+type fakeHost struct {
+	nowMS     int64
+	status    string
+	state     playback.State
+	haveState bool
+	stateErr  error
+	record    Record
+	loadErr   error
+	saveErr   error
+	saves     int
 }
 
 // Now returns the seeded clock.
-func (h *fakeDiagnosticsHost) Now() (int64, error) {
+func (h *fakeHost) Now() (int64, error) {
 	return h.nowMS, nil
 }
 
 // Status returns the seeded player status.
-func (h *fakeDiagnosticsHost) Status() (string, error) {
+func (h *fakeHost) Status() (string, error) {
 	return h.status, nil
 }
 
-// Snapshot returns the seeded snapshot.
-func (h *fakeDiagnosticsHost) Snapshot() (playback.State, bool, error) {
-	return h.snap, h.haveSnap, h.snapErr
+// Playback returns the seeded playback state.
+func (h *fakeHost) Playback() (playback.State, bool, error) {
+	return h.state, h.haveState, h.stateErr
 }
 
 // Load returns the seeded record.
-func (h *fakeDiagnosticsHost) Load() (diagnosticRecord, error) {
+func (h *fakeHost) Load() (Record, error) {
 	return h.record, h.loadErr
 }
 
 // Save stores the record and counts the write.
-func (h *fakeDiagnosticsHost) Save(record diagnosticRecord) error {
+func (h *fakeHost) Save(record Record) error {
 	if h.saveErr != nil {
 		return h.saveErr
 	}
@@ -60,24 +62,27 @@ func (h *fakeDiagnosticsHost) Save(record diagnosticRecord) error {
 	return nil
 }
 
+func serviceFor(host Host) *Service {
+	return New(testVersion, host)
+}
+
 // The status table names all five facts the command promises: the release, the
-// current status, whether a snapshot is publishable, the last successful
-// publish, and the last error.
+// current status, whether state is publishable, the last successful publish,
+// and the last error.
 func TestStatusReportsEveryDiagnosticField(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
-	host := &fakeDiagnosticsHost{
-		snap:     playback.State{Status: "playing"},
-		haveSnap: true,
-		record:   diagnosticRecord{LastPublishMS: publishMS},
+	host := &fakeHost{
+		state:     playback.State{Status: "playing"},
+		haveState: true,
+		record:    Record{LastPublishMS: publishMS},
 	}
 
-	out, err := runStatus(host)
+	out, err := serviceFor(host).runStatus()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Join([]string{
-		"plugin        " + pluginVersion,
+		"plugin        " + testVersion,
 		"status        playing",
 		"publishable   yes",
 		"last publish  " + time.UnixMilli(publishMS).UTC().Format(time.RFC3339),
@@ -90,13 +95,12 @@ func TestStatusReportsEveryDiagnosticField(t *testing.T) {
 
 // Without a live player the table says so and falls back to the status the
 // last publish recorded, which is the whole reason the record is durable.
-func TestStatusExplainsAWithheldSnapshot(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
-	host := &fakeDiagnosticsHost{
-		record: diagnosticRecord{Status: "playing"},
+func TestStatusExplainsAWithheldState(t *testing.T) {
+	host := &fakeHost{
+		record: Record{Status: "playing"},
 	}
 
-	out, err := runStatus(host)
+	out, err := serviceFor(host).runStatus()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,21 +108,20 @@ func TestStatusExplainsAWithheldSnapshot(t *testing.T) {
 		t.Errorf("status did not name the stored status:\n%s", out)
 	}
 	if !strings.Contains(out, "publishable   no (no player state available)") {
-		t.Errorf("status did not explain the withheld snapshot:\n%s", out)
+		t.Errorf("status did not explain the withheld state:\n%s", out)
 	}
 }
 
 // A healthy plugin passes every check, and the verdict says so.
 func TestCheckPassesOnAHealthyPlugin(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
-	host := &fakeDiagnosticsHost{
-		snap:     playback.State{Status: "playing"},
-		haveSnap: true,
-		record:   diagnosticRecord{LastPublishMS: publishMS},
+	host := &fakeHost{
+		state:     playback.State{Status: "playing"},
+		haveState: true,
+		record:    Record{LastPublishMS: publishMS},
 	}
 
-	out, err := runCheck(host)
+	out, err := serviceFor(host).runCheck()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,14 +141,13 @@ func TestCheckPassesOnAHealthyPlugin(t *testing.T) {
 // Each failure has its own line and the verdict turns to attention, while the
 // rest of the report still prints.
 func TestCheckNamesEachFailure(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
-	host := &fakeDiagnosticsHost{
-		snap:     playback.State{Status: "playing"},
-		haveSnap: true,
-		record:   diagnosticRecord{LastError: "publish failed"},
+	host := &fakeHost{
+		state:     playback.State{Status: "playing"},
+		haveState: true,
+		record:    Record{LastError: "publish failed"},
 	}
 
-	out, err := runCheck(host)
+	out, err := serviceFor(host).runCheck()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,12 +162,11 @@ func TestCheckNamesEachFailure(t *testing.T) {
 // A success writes the record once, an unchanged heartbeat waits for the
 // interval, and the interval passing writes the fresh time.
 func TestRecordPublishThrottlesAnUnchangedHeartbeat(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
-	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
-	host := &fakeDiagnosticsHost{nowMS: 1_000, status: "playing"}
-	snap := playback.State{Status: "playing"}
+	host := &fakeHost{nowMS: 1_000, status: "playing"}
+	service := serviceFor(host)
+	state := playback.State{Status: "playing"}
 
-	if err := recordPublishAttempt(host, snap, true, nil); err != nil {
+	if err := service.RecordPublish(state, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if host.saves != 1 {
@@ -176,15 +177,15 @@ func TestRecordPublishThrottlesAnUnchangedHeartbeat(t *testing.T) {
 	}
 
 	host.nowMS = 1_001
-	if err := recordPublishAttempt(host, snap, true, nil); err != nil {
+	if err := service.RecordPublish(state, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if host.saves != 1 {
 		t.Fatalf("saves = %d, want the heartbeat throttled", host.saves)
 	}
 
-	host.nowMS = 1_000 + diagnosticsIntervalMS
-	if err := recordPublishAttempt(host, snap, true, nil); err != nil {
+	host.nowMS = 1_000 + writeIntervalMS
+	if err := service.RecordPublish(state, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if host.saves != 2 {
@@ -198,23 +199,22 @@ func TestRecordPublishThrottlesAnUnchangedHeartbeat(t *testing.T) {
 // An error is written at once even inside the interval, and a later success
 // clears it while keeping the publish time it already had.
 func TestRecordPublishClearsTheErrorAfterASuccess(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
-	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
-	host := &fakeDiagnosticsHost{
+	host := &fakeHost{
 		nowMS:  5_000,
 		status: "playing",
-		record: diagnosticRecord{LastPublishMS: 4_000},
+		record: Record{LastPublishMS: 4_000},
 	}
-	snap := playback.State{Status: "playing"}
+	service := serviceFor(host)
+	state := playback.State{Status: "playing"}
 
-	if err := recordPublishAttempt(host, snap, true, errors.New("publish failed")); err != nil {
+	if err := service.RecordPublish(state, true, errors.New("publish failed")); err != nil {
 		t.Fatal(err)
 	}
 	if host.record.LastError != "publish failed" || host.record.LastPublishMS != 4_000 {
 		t.Fatalf("failure record = %+v", host.record)
 	}
 
-	if err := recordPublishAttempt(host, snap, true, nil); err != nil {
+	if err := service.RecordPublish(state, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if host.record.LastError != "" {
@@ -225,24 +225,22 @@ func TestRecordPublishClearsTheErrorAfterASuccess(t *testing.T) {
 	}
 }
 
-// A withheld snapshot records the player status but no publish time, so the
+// A withheld state records the player status but no publish time, so the
 // status command can tell "nothing played" from "the last publish failed".
-func TestRecordPublishNotesAWithheldSnapshot(t *testing.T) {
-	lastDiagnosticsWriteMS = 0
-	t.Cleanup(func() { lastDiagnosticsWriteMS = 0 })
-	host := &fakeDiagnosticsHost{nowMS: 2_000, status: "playing"}
+func TestRecordPublishNotesAWithheldState(t *testing.T) {
+	host := &fakeHost{nowMS: 2_000, status: "playing"}
 
-	if err := recordPublishAttempt(host, playback.State{}, false, errNoPlayerState); err != nil {
+	if err := serviceFor(host).RecordPublish(playback.State{}, false, ErrNoPlayerState); err != nil {
 		t.Fatal(err)
 	}
 	if host.record.Publishable {
-		t.Error("record marks an unavailable snapshot publishable")
+		t.Error("record marks an unavailable state publishable")
 	}
 	if host.record.Status != "playing" {
 		t.Errorf("status = %q, want the live player status", host.record.Status)
 	}
-	if host.record.LastError != errNoPlayerState.Error() {
-		t.Errorf("last error = %q, want %q", host.record.LastError, errNoPlayerState)
+	if host.record.LastError != ErrNoPlayerState.Error() {
+		t.Errorf("last error = %q, want %q", host.record.LastError, ErrNoPlayerState)
 	}
 	if host.record.LastPublishMS != 0 {
 		t.Errorf("last publish = %d, want it untouched", host.record.LastPublishMS)
@@ -252,7 +250,7 @@ func TestRecordPublishNotesAWithheldSnapshot(t *testing.T) {
 // The record may outlive the song, so its key set is fixed and deliberately
 // identity-free: no title, artist, album, or path can appear on disk.
 func TestDiagnosticRecordIsPathAndIdentityFree(t *testing.T) {
-	data, err := json.Marshal(diagnosticRecord{})
+	data, err := json.Marshal(Record{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,8 +280,8 @@ func TestDiagnosticRecordIsPathAndIdentityFree(t *testing.T) {
 // The store keeps JSON, so a record written by one instance has to read back
 // identical in the next.
 func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
-	want := diagnosticRecord{
-		PluginVersion: pluginVersion,
+	want := Record{
+		PluginVersion: testVersion,
 		Status:        "playing",
 		Publishable:   true,
 		LastPublishMS: 1_765_584_000_000,
@@ -294,7 +292,7 @@ func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got diagnosticRecord
+	var got Record
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -308,14 +306,15 @@ func TestDiagnosticRecordRoundTripsThroughJSON(t *testing.T) {
 // state, and the same publish facts the status command prints.
 func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 	publishMS := time.Date(2026, 12, 13, 5, 30, 0, 0, time.UTC).UnixMilli()
-	view := diagnosticsView{
-		snap:     playback.State{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
-		haveSnap: true,
-		record:   diagnosticRecord{LastPublishMS: publishMS},
+	host := &fakeHost{
+		state:     playback.State{Status: "playing", Artist: "Artist", Title: "Song", Album: "Record"},
+		haveState: true,
+		record:    Record{LastPublishMS: publishMS},
 	}
+	service := serviceFor(host)
 
 	got := make(map[string]string)
-	for _, row := range diagnosticsScreenRows(view, true) {
+	for _, row := range service.ScreenRows(true) {
 		got[row[0]] = row[1]
 	}
 	want := map[string]string{
@@ -330,10 +329,10 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 		t.Fatalf("screen rows = %v, want %v", got, want)
 	}
 
-	view.snap = playback.State{}
-	view.haveSnap = false
+	host.state = playback.State{}
+	host.haveState = false
 	got = make(map[string]string)
-	for _, row := range diagnosticsScreenRows(view, false) {
+	for _, row := range service.ScreenRows(false) {
 		got[row[0]] = row[1]
 	}
 	if got["track"] != "none" {
@@ -347,9 +346,10 @@ func TestDiagnosticsScreenShowsTheLiveTrack(t *testing.T) {
 // Only the two declared commands are handled; an event method falls through to
 // the publish path.
 func TestCommandHandlesOnlyTheDeclaredMethods(t *testing.T) {
-	host := &fakeDiagnosticsHost{snap: playback.State{Status: "playing"}, haveSnap: true}
+	host := &fakeHost{state: playback.State{Status: "playing"}, haveState: true}
+	service := serviceFor(host)
 	for _, method := range []string{"command.status", "command.check"} {
-		out, handled, err := command(method, host)
+		out, handled, err := service.Command(method)
 		if !handled || err != nil {
 			t.Errorf("command(%q) = handled %v, err %v", method, handled, err)
 		}
@@ -358,7 +358,7 @@ func TestCommandHandlesOnlyTheDeclaredMethods(t *testing.T) {
 		}
 	}
 	for _, method := range []string{"track.change", "command.unknown", ""} {
-		if _, handled, _ := command(method, host); handled {
+		if _, handled, _ := service.Command(method); handled {
 			t.Errorf("command(%q) was handled, want it to fall through", method)
 		}
 	}

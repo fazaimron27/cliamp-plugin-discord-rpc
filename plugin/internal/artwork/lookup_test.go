@@ -72,7 +72,7 @@ func TestLookupReportsDerivedThumbnailBeforeRequesting(t *testing.T) {
 	const thumbnail = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
 	resolver := Resolver{
 		Derived: func(string) (string, bool) { return thumbnail, true },
-		LastFM:  NewLastFM("key", WithFetcher(fetcher)),
+		LastFM:  NewLastFM("key", WithLastFMFetcher(fetcher)),
 	}
 	lookup, begin := resolver.Begin(Request{
 		Path: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Artist: "A", Title: "T",
@@ -121,7 +121,7 @@ func TestLookupCoveredPublishesWithoutRequests(t *testing.T) {
 					}
 					return testCase.derived, true
 				},
-				LastFM: NewLastFM("key", WithFetcher(fetcher)),
+				LastFM: NewLastFM("key", WithLastFMFetcher(fetcher)),
 			}
 			lookup, begin := resolver.Begin(testCase.request)
 			if !begin.Report || !begin.Done || begin.Info.Image != testCase.want || begin.Info.TrackURL != "" || begin.Err != nil {
@@ -138,7 +138,7 @@ func TestLookupCoveredPublishesWithoutRequests(t *testing.T) {
 func TestLookupCoveredWithoutImageFallsBack(t *testing.T) {
 	for _, artworkURL := range []string{"", "https://podcast.example.com/cover.jpg", "http://i.scdn.co/image/x"} {
 		fetcher := lastFMFetcher(`{"track":{"url":"https://www.last.fm/music/A/_/T"}}`)
-		resolver := Resolver{LastFM: NewLastFM("key", WithFetcher(fetcher))}
+		resolver := Resolver{LastFM: NewLastFM("key", WithLastFMFetcher(fetcher))}
 		lookup, begin := resolver.Begin(Request{
 			Path: "spotify:track:abc", Artist: "A", Title: "T", AlbumArtURL: artworkURL, Covered: true,
 		})
@@ -173,7 +173,7 @@ func TestLookupMakesAtMostOneRequestPerStep(t *testing.T) {
 	}}
 	now := time.Unix(100, 0)
 	resolver := Resolver{
-		LastFM:     NewLastFM("key", WithFetcher(fetcher)),
+		LastFM:     NewLastFM("key", WithLastFMFetcher(fetcher)),
 		SoundCloud: NewSoundCloud(WithSoundCloudFetcher(fetcher)),
 		MusicBrainz: NewMusicBrainz(
 			WithMusicBrainzFetcher(fetcher),
@@ -270,7 +270,7 @@ func TestLookupJoinsFailuresAndKeepsPartialAnswer(t *testing.T) {
 		}
 	}}
 	resolver := Resolver{
-		LastFM:      NewLastFM("key", WithFetcher(fetcher)),
+		LastFM:      NewLastFM("key", WithLastFMFetcher(fetcher)),
 		SoundCloud:  NewSoundCloud(WithSoundCloudFetcher(fetcher)),
 		MusicBrainz: NewMusicBrainz(WithMusicBrainzFetcher(fetcher), WithMusicBrainzInterval(0), WithMusicBrainzSingleAttempt()),
 	}
@@ -319,7 +319,7 @@ func TestLookupCoversPlayerSnapshotCover(t *testing.T) {
 	}}
 	resolver := Resolver{
 		Player:      &Player{},
-		LastFM:      NewLastFM("key", WithFetcher(fetcher)),
+		LastFM:      NewLastFM("key", WithLastFMFetcher(fetcher)),
 		MusicBrainz: NewMusicBrainz(WithMusicBrainzFetcher(mbFetcher), WithMusicBrainzInterval(0), WithMusicBrainzSingleAttempt()),
 	}
 	lookup, _ := resolver.Begin(Request{Path: "spotify:track:abc", Artist: "A", Title: "T", AlbumArtURL: cover})
@@ -339,7 +339,7 @@ func TestLookupReturnsErrorsFromTransportWithoutSleeping(t *testing.T) {
 	fetcher := &scriptedFetcher{respond: func(FetchRequest) (FetchResponse, error) {
 		return FetchResponse{}, errors.New("offline")
 	}}
-	resolver := Resolver{LastFM: NewLastFM("key", WithFetcher(fetcher))}
+	resolver := Resolver{LastFM: NewLastFM("key", WithLastFMFetcher(fetcher))}
 	lookup, _ := resolver.Begin(Request{Path: "/music/local.flac", Artist: "A", Title: "T"})
 	reports, err, _ := runIncremental(t, lookup, nil)
 	if err == nil || !strings.Contains(err.Error(), "Last.fm request failed") {

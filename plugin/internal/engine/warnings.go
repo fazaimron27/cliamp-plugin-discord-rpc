@@ -1,6 +1,7 @@
 package engine
 
-// This file holds the report-once latches shared by the engine's reporters.
+// This file holds the report-once warnings and latches shared by the engine's
+// reporters.
 
 // latch remembers the one condition its holder last reported, so a persistent
 // condition is not reported again on every attempt.

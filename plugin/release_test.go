@@ -52,7 +52,7 @@ func externalCliampVersion(line, found string) bool {
 }
 
 // TestReleasePinsAgreeWithPluginVersion guards against a missed version bump.
-// plugin/snapshot.go is the source constant and plugin/plugin.json, the built
+// plugin/version.go is the source constant and plugin/plugin.json, the built
 // artifact, the user agent, and the docs repeat it. The documentation pins are
 // derived from the current release rather than hardcoded, so a pin left behind
 // by a partial bump is rejected instead of tolerated.
@@ -77,13 +77,13 @@ func TestReleasePinsAgreeWithPluginVersion(t *testing.T) {
 	major := strings.Split(number, ".")[0]
 
 	t.Run("wasm plugin source", func(t *testing.T) {
-		source := repoFile(t, filepath.Join("plugin", "snapshot.go"))
+		source := repoFile(t, filepath.Join("plugin", "version.go"))
 		match := regexp.MustCompile(`(?m)^const pluginVersion = "([^"]+)"`).FindStringSubmatch(source)
 		if match == nil {
-			t.Fatal("plugin/snapshot.go declares no pluginVersion")
+			t.Fatal("plugin/version.go declares no pluginVersion")
 		}
 		if match[1] != number {
-			t.Fatalf("plugin/snapshot.go pluginVersion = %q, want %q", match[1], number)
+			t.Fatalf("plugin/version.go pluginVersion = %q, want %q", match[1], number)
 		}
 	})
 
@@ -198,7 +198,7 @@ func TestReleasePinsAgreeWithPluginVersion(t *testing.T) {
 			}
 		}
 		for _, want := range []string{
-			"plugin/snapshot.go",
+			"plugin/version.go",
 			`const pluginVersion = "`,
 			`"v${declared}" != "${GITHUB_REF_NAME}"`,
 			"docs/migrating-to-${major}.0.md",

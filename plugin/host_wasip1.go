@@ -1,9 +1,8 @@
-//go:build wasip1
-
 package main
 
-// This file adapts Cliamp's host services to the plugin engine: raw local
-// IPC bytes, HTTP artwork fetches, logging, and the single timer.
+// This file adapts Cliamp's host services to the plugin's interfaces: raw local
+// IPC bytes, HTTP artwork fetches, logging, timers, live state reads,
+// diagnostics storage, the presence store, and engine configuration.
 
 import (
 	"context"
@@ -11,7 +10,9 @@ import (
 	"time"
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/artwork"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/diagnostics"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/engine"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 	cliamp "github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/sdk"
 )
 
@@ -122,4 +123,122 @@ func loadEngineConfig() engine.Config {
 		cfg.LargeText = defaultLargeText
 	}
 	return cfg
+}
+
+// wasmSource reads the player and track once per event and shares the answer
+// among the fields that fall back to it.
+type wasmSource struct {
+	player *playerState
+	track  *trackState
+}
+
+// Player returns the live player state, reading it on first use.
+func (s *wasmSource) Player() (playerState, error) {
+	if s.player != nil {
+		return *s.player, nil
+	}
+	var value playerState
+	if err := cliamp.Call("player.get", nil, &value); err != nil {
+		return playerState{}, err
+	}
+	s.player = &value
+	return value, nil
+}
+
+// Track returns the live track, reading it on first use.
+func (s *wasmSource) Track() (trackState, error) {
+	if s.track != nil {
+		return *s.track, nil
+	}
+	var value trackState
+	if err := cliamp.Call("track.get", nil, &value); err != nil {
+		return trackState{}, err
+	}
+	s.track = &value
+	return value, nil
+}
+
+// wasmDiagnosticsHost is the diagnostics host the running plugin uses. Every
+// call is a host service, so the record survives a reload and the commands read
+// the same configuration the engine does.
+type wasmDiagnosticsHost struct{}
+
+// Now returns the host clock in Unix milliseconds.
+func (wasmDiagnosticsHost) Now() (int64, error) {
+	var ms int64
+	err := cliamp.Call("time", nil, &ms)
+	return ms, err
+}
+
+// Status returns the player status without building playback state, so a
+// withheld publish can still record what the player was doing.
+func (wasmDiagnosticsHost) Status() (string, error) {
+	var player playerState
+	if err := cliamp.Call("player.get", nil, &player); err != nil {
+		return "", err
+	}
+	return player.Status, nil
+}
+
+// Playback builds the playback state an event-less command reading would use,
+// which is what makes the publishable line current rather than historical.
+func (wasmDiagnosticsHost) Playback() (playback.State, bool, error) {
+	return buildState(playbackEvent{}, &wasmSource{})
+}
+
+// Load reads the durable record. A missing key arrives as a JSON null, which
+// leaves the zero record in place.
+func (wasmDiagnosticsHost) Load() (diagnostics.Record, error) {
+	var record diagnostics.Record
+	if err := cliamp.Call("store.get", map[string]string{"key": diagnostics.StoreKey}, &record); err != nil {
+		return diagnostics.Record{}, err
+	}
+	return record, nil
+}
+
+// Save replaces the durable record.
+func (wasmDiagnosticsHost) Save(record diagnostics.Record) error {
+	return cliamp.Call("store.set", map[string]any{
+		"key":   diagnostics.StoreKey,
+		"value": record,
+	}, nil)
+}
+
+// wasmPresenceHost is the presenceHost the running plugin uses: the stored flag
+// plus the two engine actions the key can request.
+type wasmPresenceHost struct{}
+
+// Hidden reads the stored flag. A missing key arrives as JSON null and leaves
+// the flag false, which is the visible default.
+func (wasmPresenceHost) Hidden() (bool, error) {
+	var hidden bool
+	err := cliamp.Call("store.get", map[string]string{"key": presenceKey}, &hidden)
+	return hidden, err
+}
+
+// SetHidden replaces the stored flag.
+func (wasmPresenceHost) SetHidden(hidden bool) error {
+	return cliamp.Call("store.set", map[string]any{
+		"key":   presenceKey,
+		"value": hidden,
+	}, nil)
+}
+
+// PublishLive publishes the state an ordinary event would send now.
+func (wasmPresenceHost) PublishLive() error {
+	return handleShowPresence()
+}
+
+// PublishStopped clears the card through the engine.
+func (wasmPresenceHost) PublishStopped() error {
+	return handleHidePresence()
+}
+
+// logError writes one error line to the plugin log and returns the logging
+// failure, if any, so a broken log does not disappear.
+func logError(message string) error {
+	return cliamp.Call("log", map[string]string{
+		"level":   "error",
+		"message": message,
+	}, nil)
 }

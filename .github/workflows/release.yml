@@ -40,7 +40,7 @@ jobs:
       - name: Verify tag matches the plugin version and migration guide
         run: |
           set -euo pipefail
-          declared=$(grep -oP '(?<=^const pluginVersion = ")[^"]+' plugin/snapshot.go)
+          declared=$(grep -oP '(?<=^const pluginVersion = ")[^"]+' plugin/version.go)
           if [ "v${declared}" != "${GITHUB_REF_NAME}" ]; then
             printf 'tag %s does not match pluginVersion %s\n' "${GITHUB_REF_NAME}" "${declared}" >&2
             exit 1

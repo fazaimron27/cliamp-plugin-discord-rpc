@@ -125,7 +125,7 @@ func New(cfg Config, host Host, callbacks Callbacks, now func() time.Time) *Engi
 	e.resolver = artwork.Resolver{
 		Derived:    tracklink.Artwork,
 		Player:     &artwork.Player{},
-		LastFM:     artwork.NewLastFM(cfg.LastFMAPIKey, artwork.WithFetcher(host), artwork.WithClock(now)),
+		LastFM:     artwork.NewLastFM(cfg.LastFMAPIKey, artwork.WithLastFMFetcher(host), artwork.WithLastFMClock(now)),
 		SoundCloud: artwork.NewSoundCloud(artwork.WithSoundCloudFetcher(host), artwork.WithSoundCloudClock(now)),
 		MusicBrainz: artwork.NewMusicBrainz(
 			artwork.WithMusicBrainzFetcher(host),
@@ -138,7 +138,7 @@ func New(cfg Config, host Host, callbacks Callbacks, now func() time.Time) *Engi
 	return e
 }
 
-// UpdateState accepts one playback snapshot and schedules the next step. Hidden
+// UpdateState accepts one playback state and schedules the next step. Hidden
 // suppresses connection and publishing while still letting the engine clear a
 // card that was already shown.
 func (e *Engine) UpdateState(state playback.State, hidden bool, now time.Time) {
@@ -326,87 +326,8 @@ func (e *Engine) currentDesired(now time.Time) (string, *presence.Activity) {
 	return key, activity
 }
 
-func (e *Engine) shouldConnect() bool {
-	if !e.triedDiscord {
-		return false
-	}
-	if e.hidden {
-		return e.hasPublishedCard()
-	}
-	return true
-}
-
 func (e *Engine) visiblePlaying() bool {
 	return e.haveState && !e.hidden && e.state.IsPlaying()
-}
-
-func (e *Engine) handleConnect(now time.Time, result discord.ConnectResult) {
-	switch result.Kind {
-	case discord.ConnectWorking:
-		return
-	case discord.ConnectReady:
-		e.unreachable.clear()
-		e.reconnectDelay = dialRetryInitial
-		e.connectDue = time.Time{}
-		e.publishedKey = ""
-		e.publishedAt = time.Time{}
-		e.host.Log("info", "connected to Discord at "+e.client.Endpoint())
-	case discord.ConnectFailed:
-		if e.unreachable.first("discord unreachable") {
-			e.host.Log("error", "connect to Discord: "+result.Err.Error())
-		}
-		e.call(PublishResult{Err: result.Err, State: e.state, HaveState: e.haveState})
-		e.publishedKey = ""
-		e.publishedAt = time.Time{}
-		e.connectDue = now.Add(e.reconnectDelay)
-		e.reconnectDelay = min(2*e.reconnectDelay, dialRetryMax)
-	case discord.ConnectUnsupported:
-		e.unsupported = true
-		e.cancelTimer()
-		e.host.Log("error", "local IPC unavailable; Cliamp v3.1.0 or newer with plugin local IPC support is required: "+result.Err.Error())
-	}
-}
-
-func (e *Engine) handleRequest(now time.Time, result discord.RequestResult) {
-	switch result.Kind {
-	case discord.RequestWorking:
-		return
-	case discord.RequestDone:
-		key := e.activeKey
-		done := e.clearActive()
-		e.publishedKey = key
-		e.publishedAt = now
-		e.rejectedKey = ""
-		e.rejections.accepted()
-		if key == "clear" && e.hidden {
-			_ = e.client.Close()
-		}
-		e.call(done)
-	case discord.RequestRejected:
-		key := e.activeKey
-		rejected := e.clearActive()
-		rejected.Err = result.Err
-		e.rejectedKey = key
-		e.rejectedAt = now
-		if e.rejections.observe(result.Err) {
-			e.host.Log("error", "update Discord presence: "+result.Err.Error())
-		}
-		e.call(rejected)
-	case discord.RequestFailed:
-		failed := e.clearActive()
-		failed.Err = result.Err
-		e.failConnection(now, result.Err, failed)
-	}
-}
-
-func (e *Engine) failConnection(now time.Time, err error, result PublishResult) {
-	e.host.Log("error", "update Discord presence: "+err.Error())
-	e.call(result)
-	_ = e.client.Close()
-	e.publishedKey = ""
-	e.publishedAt = time.Time{}
-	e.connectDue = now.Add(e.reconnectDelay)
-	e.reconnectDelay = min(2*e.reconnectDelay, dialRetryMax)
 }
 
 func (e *Engine) needsSend(now time.Time) bool {

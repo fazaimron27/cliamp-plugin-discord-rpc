@@ -130,3 +130,23 @@ func (s State) PresenceKey() string {
 		strconv.FormatBool(s.Stream), strconv.FormatBool(s.Live),
 	}, "\x00")
 }
+
+// TrackName renders the track as the announcement and diagnostics screen name
+// it. Either half can be absent, so a separator is only added when both are
+// there. The album follows in parentheses and only when there is a name to
+// attach it to; it is last so a narrow status line drops it before the title.
+func (s State) TrackName() string {
+	name := ""
+	switch {
+	case s.Artist != "" && s.Title != "":
+		name = s.Artist + " - " + s.Title
+	case s.Artist != "":
+		name = s.Artist
+	default:
+		name = s.Title
+	}
+	if name != "" && s.Album != "" {
+		name += " (" + s.Album + ")"
+	}
+	return name
+}

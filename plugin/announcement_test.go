@@ -11,9 +11,9 @@ import (
 // held to saying nothing without a Cliamp host.
 func TestAnnouncement(t *testing.T) {
 	tests := []struct {
-		name string
-		snap playback.State
-		want string
+		name  string
+		state playback.State
+		want  string
 	}{
 		{"playing", playback.State{Status: "playing", Artist: "Artist", Title: "Track"}, "Broadcasting to Discord: Artist - Track"},
 		{"playing with album", playback.State{Status: "playing", Artist: "Artist", Title: "Track", Album: "Record"}, "Broadcasting to Discord: Artist - Track (Record)"},
@@ -24,8 +24,8 @@ func TestAnnouncement(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := announcement(test.snap); got != test.want {
-				t.Fatalf("announcement(%+v) = %q, want %q", test.snap, got, test.want)
+			if got := announcement(test.state); got != test.want {
+				t.Fatalf("announcement(%+v) = %q, want %q", test.state, got, test.want)
 			}
 		})
 	}

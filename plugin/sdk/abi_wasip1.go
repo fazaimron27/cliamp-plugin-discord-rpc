@@ -1,6 +1,9 @@
 // Package cliamp provides the ABI 1 guest functions for Go WASI reactors.
 package cliamp
 
+// This file implements ABI 1 on the guest side: host call marshalling and the
+// exported alloc, handle, and render entry points.
+
 import (
 	"encoding/binary"
 	"encoding/json"

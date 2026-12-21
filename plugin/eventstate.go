@@ -1,4 +1,3 @@
-// Command discord-rpc shows what Cliamp is playing as Discord Rich Presence.
 package main
 
 // This file turns Cliamp playback events and live player and track reads into
@@ -14,11 +13,6 @@ import (
 
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 )
-
-// pluginVersion is the release this plugin reports in diagnostics and status
-// output. It must match the version in plugin.json and the commands in the
-// release docs.
-const pluginVersion = "3.0.0"
 
 // playbackEvent is the part of an event this plugin reads. Pointers separate a
 // field the event carried from one it left out, which is what decides whether
@@ -68,10 +62,10 @@ type liveSource interface {
 	Track() (trackState, error)
 }
 
-// buildSnapshot assembles the playback state for one event. It reports false
+// buildState assembles the playback state for one event. It reports false
 // when there is no usable status, which is how the plugin withholds a state
 // rather than handing the engine a trackless clear.
-func buildSnapshot(event playbackEvent, source liveSource) (playback.State, bool, error) {
+func buildState(event playbackEvent, source liveSource) (playback.State, bool, error) {
 	status, haveStatus := "", event.Status != nil
 	if haveStatus {
 		status = *event.Status
@@ -182,16 +176,16 @@ func buildSnapshot(event playbackEvent, source liveSource) (playback.State, bool
 	}, true, nil
 }
 
-// snapshotForEvent reads one event document and fills its omitted fields from
+// stateForEvent reads one event document and fills its omitted fields from
 // the live player and track. Errors carry the same wording the log reports.
-func snapshotForEvent(params json.RawMessage, source liveSource) (playback.State, bool, error) {
+func stateForEvent(params json.RawMessage, source liveSource) (playback.State, bool, error) {
 	event := playbackEvent{}
 	if len(params) > 0 && string(params) != "null" {
 		if err := json.Unmarshal(params, &event); err != nil {
 			return playback.State{}, false, fmt.Errorf("read event: %w", err)
 		}
 	}
-	state, ok, err := buildSnapshot(event, source)
+	state, ok, err := buildState(event, source)
 	if err != nil {
 		return playback.State{}, false, fmt.Errorf("read player state: %w", err)
 	}
@@ -239,24 +233,4 @@ func wholeSeconds(value float64) int64 {
 		return -limit
 	}
 	return int64(math.Floor(value))
-}
-
-// trackName renders the track as the announcement names it. Either half can
-// be absent, so a separator is only added when both are there. The album
-// follows in parentheses and only when there is a name to attach it to; it is
-// last so a narrow status line drops it before the title.
-func trackName(state playback.State) string {
-	name := ""
-	switch {
-	case state.Artist != "" && state.Title != "":
-		name = state.Artist + " - " + state.Title
-	case state.Artist != "":
-		name = state.Artist
-	default:
-		name = state.Title
-	}
-	if name != "" && state.Album != "" {
-		name += " (" + state.Album + ")"
-	}
-	return name
 }

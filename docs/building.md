@@ -54,7 +54,7 @@ source so `cliamp plugins install fazaimron27/cliamp-plugin-discord-rpc` can
 fetch it.
 
 The plugin carries its own release number. When `plugin/plugin.json` or
-`plugin/snapshot.go` changes, rebuild and commit the root file in the same
+`plugin/version.go` changes, rebuild and commit the root file in the same
 change; a plugin test reads the embedded manifest and fails when the artifact
 version, ID, or events drift, and requires its permissions to stay a subset of
 the source manifest. The guest tests also derive the expected permission list
@@ -112,7 +112,7 @@ with generated notes.
 ## Release pins
 
 The release version has one authority: `const pluginVersion` in
-`plugin/snapshot.go`. The same number is repeated in `plugin/plugin.json`, the
+`plugin/version.go`. The same number is repeated in `plugin/plugin.json`, the
 Last.fm and MusicBrainz `User-Agent` in
 `plugin/internal/artwork/lastfm.go`, the README, this document, and sample
 output. `plugin/release_test.go` reads those files and fails when one disagrees

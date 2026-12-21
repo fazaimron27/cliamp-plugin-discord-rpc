@@ -19,7 +19,7 @@ func announcement(state playback.State) string {
 	if state.Status != "playing" && state.Status != "paused" {
 		return ""
 	}
-	name := trackName(state)
+	name := state.TrackName()
 	if name == "" {
 		return ""
 	}

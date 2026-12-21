@@ -11,7 +11,7 @@ the [README](../README.md), not this file.
 
 One tag names the release: `vX.Y.Z`. The `discord-rpc.wasm` plugin at the
 repository root is the only shipped artifact, and its embedded manifest and
-`const pluginVersion` in `plugin/snapshot.go` carry the same number. The release
+`const pluginVersion` in `plugin/version.go` carry the same number. The release
 workflow refuses a tag that disagrees with `pluginVersion`. There is no
 separate daemon or installer version, and no native archive.
 
@@ -29,7 +29,7 @@ wasm at that tag. Fixes ship as a new tag, never by rewriting an old one.
 ## Cutting a release
 
 1. Decide the new version and update every pin in one change:
-   - `pluginVersion` in `plugin/snapshot.go`;
+   - `pluginVersion` in `plugin/version.go`;
    - `version` in `plugin/plugin.json`;
    - `userAgent` in `plugin/internal/artwork/lastfm.go`;
    - version mentions in `README.md` and `docs/building.md`.

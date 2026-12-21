@@ -108,15 +108,18 @@ cliamp-plugin-discord-rpc/
 ├── docs/
 ├── plugin/
 │   ├── go.mod
-│   ├── main_wasip1.go
-│   ├── daemonless_wasip1.go
-│   ├── host_wasip1.go
 │   ├── plugin.json
 │   ├── setup.json
-│   ├── snapshot.go
-│   ├── snapshot_test.go
+│   ├── main_wasip1.go
+│   ├── runtime_wasip1.go
+│   ├── host_wasip1.go
+│   ├── version.go
+│   ├── eventstate.go
+│   ├── announcement.go
+│   ├── presence_toggle.go
 │   ├── internal/
 │   │   ├── artwork/
+│   │   ├── diagnostics/
 │   │   ├── discord/
 │   │   ├── engine/
 │   │   ├── playback/
@@ -140,13 +143,17 @@ The guest module under `plugin/` implements the plugin:
   (Last.fm, SoundCloud oEmbed, MusicBrainz/Cover Art Archive), with an
   incremental `Lookup` for the guest and a `Fetcher` seam over Cliamp's
   `http.request` host call.
+- `plugin/internal/diagnostics` owns the durable diagnostics record, its write
+  throttle, the status/check command reports, and the diagnostics screen rows.
 - `plugin/internal/playback`, `plugin/internal/presence`, and
   `plugin/internal/tracklink` are shared state, Discord activity, and
   path-to-public-link rules with no host dependency.
+- `plugin/main_wasip1.go` registers the ABI handler and dispatches events,
+  commands, and keys. `plugin/runtime_wasip1.go` owns the lazy engine and its
+  event, timer, presence, and quit wiring.
 - `plugin/host_wasip1.go` adapts Cliamp host services (`ipc.*`, `http.request`,
-  `config`, `log`, and timers) to the engine, while
-  `plugin/daemonless_wasip1.go` wires the ABI handler, commands, keys, and
-  timers to the engine.
+  `config`, `log`, timers, live player/track reads, and the diagnostics and
+  presence stores) to the engine and root handlers.
 - `plugin/sdk` provides the ABI 1 guest functions used by the Wasm module.
 
 ## Playback Behavior
@@ -400,9 +407,10 @@ to see, and that choice is the whole rule:
   surface at all, such as a value the API deliberately does not report.
 
 `plugin/` is a nested Go module, so tests run from that directory. Its
-`snapshot_test.go` holds the playback-state fields, event-versus-player
-precedence, withhold rules, and the manifest permission list generated from the
-Discord endpoint table. The guest's own packages test the incremental artwork
+`eventstate_test.go` holds the playback-state fields, event-versus-player
+precedence, and withhold rules, while `manifest_test.go` checks the manifest
+and setup fields, commands, keys, and permissions generated from the Discord
+endpoint table. The guest's own packages test the incremental artwork
 step, Discord codec/client lifecycle, playback/presence rules, and engine state
 machine with injected clocks, timers, and HTTP/IPC hosts. `plugin/release_test.go`
 guards the version pins and release workflow, `plugin/wasm_artifact_test.go`

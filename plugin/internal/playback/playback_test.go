@@ -220,3 +220,26 @@ func TestTrackKeyUsesPrivatePathOnlyForIdentity(t *testing.T) {
 		t.Fatal("presence key exposes path")
 	}
 }
+
+func TestTrackName(t *testing.T) {
+	tests := []struct {
+		name  string
+		state playback.State
+		want  string
+	}{
+		{"both halves", playback.State{Artist: "Artist", Title: "Track"}, "Artist - Track"},
+		{"no artist", playback.State{Title: "Track"}, "Track"},
+		{"no title", playback.State{Artist: "Artist"}, "Artist"},
+		{"neither", playback.State{}, ""},
+		{"both halves and album", playback.State{Artist: "Artist", Title: "Track", Album: "Record"}, "Artist - Track (Record)"},
+		{"no artist with album", playback.State{Title: "Track", Album: "Record"}, "Track (Record)"},
+		{"album only", playback.State{Album: "Record"}, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.state.TrackName(); got != test.want {
+				t.Fatalf("TrackName(%+v) = %q, want %q", test.state, got, test.want)
+			}
+		})
+	}
+}

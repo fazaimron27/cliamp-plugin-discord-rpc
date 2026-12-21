@@ -23,7 +23,7 @@ func lastFMReturning(t *testing.T, body string) *LastFM {
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
-	return NewLastFM("key", WithEndpoint(server.URL), WithFetcher(fetcherFor(server.Client())))
+	return NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client())))
 }
 
 // finalAnswer runs a staged resolve to completion and returns the answer it
@@ -189,7 +189,7 @@ func TestResolverPlayerImageSurvivesALastFMFailure(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer server.Close()
-	lastfm := NewLastFM("key", WithEndpoint(server.URL), WithFetcher(fetcherFor(server.Client())))
+	lastfm := NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client())))
 
 	resolver := Resolver{
 		Player: &Player{},
@@ -265,7 +265,7 @@ func TestResolverReportsTheDerivedThumbnailBeforeAskingLastFM(t *testing.T) {
 	const thumbnail = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
 	resolver := Resolver{
 		Derived: func(string) (string, bool) { return thumbnail, true },
-		LastFM:  NewLastFM("key", WithEndpoint(server.URL), WithFetcher(fetcherFor(server.Client()))),
+		LastFM:  NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client()))),
 	}
 	resolver.Resolve(context.Background(), Request{
 		Path: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Artist: "A", Title: "T",
@@ -330,7 +330,7 @@ func TestResolverCoveredSkipsLastFMAndUsesTheSnapshotCover(t *testing.T) {
 
 	reports := 0
 	resolver := Resolver{
-		LastFM: NewLastFM("key", WithEndpoint(server.URL), WithFetcher(fetcherFor(server.Client()))),
+		LastFM: NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client()))),
 	}
 	resolver.Resolve(context.Background(), Request{
 		Path:        "spotify:track:abc",
@@ -371,7 +371,7 @@ func TestResolverCoveredSkipsLastFMAndUsesTheDerivedThumbnail(t *testing.T) {
 
 	resolver := Resolver{
 		Derived: func(string) (string, bool) { return thumbnail, true },
-		LastFM:  NewLastFM("key", WithEndpoint(server.URL), WithFetcher(fetcherFor(server.Client()))),
+		LastFM:  NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client()))),
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{
 		Path:    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -413,7 +413,7 @@ func TestResolverCoveredWithoutAnImageFallsBackToLastFM(t *testing.T) {
 			defer server.Close()
 
 			resolver := Resolver{
-				LastFM: NewLastFM("key", WithEndpoint(server.URL), WithFetcher(fetcherFor(server.Client()))),
+				LastFM: NewLastFM("key", WithLastFMEndpoint(server.URL), WithLastFMFetcher(fetcherFor(server.Client()))),
 			}
 			info, err := finalAnswer(context.Background(), resolver, Request{
 				Path:        "spotify:track:abc",
@@ -511,8 +511,8 @@ func TestResolverFallsThroughToMusicBrainzWhenLastFMFails(t *testing.T) {
 
 	resolver := Resolver{
 		LastFM: NewLastFM("key",
-			WithEndpoint(lastFM.URL),
-			WithFetcher(fetcherFor(lastFM.Client())),
+			WithLastFMEndpoint(lastFM.URL),
+			WithLastFMFetcher(fetcherFor(lastFM.Client())),
 		),
 		MusicBrainz: musicBrainz,
 	}
