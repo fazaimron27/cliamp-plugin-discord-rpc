@@ -282,3 +282,8 @@ See the [documentation index](docs/README.md), or jump directly to:
 - [Comment convention](docs/comments.md) — Go comment rules for reviewers.
 - [Migrating to 3.0](docs/migrating-to-3.0.md) — upgrade from 2.x; daemon cleanup.
 - [Third-party notices](THIRD_PARTY_NOTICES.md) — external services and terms.
+- [MIT License](LICENSE) — project license.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
