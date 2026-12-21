@@ -102,8 +102,8 @@ The host match is exact after lowercasing; a suffix match would accept a
 lookalike domain. The allowlist and each host's provider owner live in
 `internal/provider`. Podcast artwork from a publisher's feed, self-hosted
 server covers, and embedded `file://` art are therefore refused and fall
-through to the catalogs. The allowlist grows only for a host whose URLs are public by
-construction and confirmed against a real response.
+through to the catalogs. The allowlist grows only for a host whose URLs are
+public by construction and confirmed against a real response.
 
 **Provider-owned artwork sources.** Provider-specific network sources declare
 their placement and return a candidate image, which the generic resolver
