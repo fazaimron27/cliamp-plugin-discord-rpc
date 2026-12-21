@@ -22,7 +22,8 @@ jobs:
     name: Test, vet, and build
     # Pinned to a dated image: ubuntu-latest moved to Ubuntu 26.04 from
     # 2026-10-19, so the floating label would change this job's OS without a
-    # commit here. See daemon/internal/version/workflows_test.go.
+    # commit here. See plugin/workflows_test.go and
+    # daemon/internal/version/workflows_test.go.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

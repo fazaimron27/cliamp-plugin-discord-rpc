@@ -294,6 +294,15 @@ that is not the current release, and compares the README's quoted diagnostic
 line with what the command prints. The release workflow separately rejects a
 tag that differs from the constant.
 
+The plugin module's `TestReleasePinsAgreeWithPluginVersion` and
+`TestWasmArtifactMatchesTheManifest` cover the pins that remain when the daemon
+is retired: `plugin/snapshot.go`, `plugin/plugin.json`, the committed
+`discord-rpc.wasm`, the documentation release commands, and the release
+workflow. `TestWorkflowRunnersNameTheirImage` lives in the plugin module too,
+so the pinned-runner check survives removal of the daemon test tree. The daemon
+guard remains authoritative for the installer and archive pins until those
+files are retired.
+
 What no test can check is whether the chosen number is the right one, and
 whether a removal waited for its major. Those are review.
 

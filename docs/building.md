@@ -139,8 +139,8 @@ checkout or specify the matching custom directories:
 before you trust a green run:
 
 - The WebAssembly plugin is a separate module, so the daemon's `./...` does not
-  reach it. Run its snapshot, diagnostics, manifest, artwork, Discord client, and
-  engine tests directly:
+  reach it. Run its snapshot, diagnostics, manifest, artwork, Discord client,
+  engine, release-pin, committed-artifact, and workflow-runner tests directly:
 
   ```sh
   cd plugin
@@ -185,12 +185,19 @@ adding to that list, or it is a pin nothing checks. The migration guide is the
 deliberate exception: it names the old and new releases it moves between, so it
 is kept current by review instead. There is no Lua pin to move any more.
 
-The committed `discord-rpc.wasm` carries the same manifest. A daemon test reads
-its embedded `cliamp` custom section and fails when the artifact's ID, version,
-events, or permissions drift from the source. Rebuild and recopy the artifact
-whenever `plugin/plugin.json` changes, and at the tag: `cliamp plugins install`
-fetches the wasm from `raw.githubusercontent.com` at that tag, so the committed
-file is what users download.
+The plugin module carries its own `plugin/release_test.go` and
+`plugin/wasm_artifact_test.go`, so the plugin source, manifest, root artifact,
+documentation, and workflow-runner pins stay guarded if the daemon module is
+removed. While the daemon remains, the root guards also cover installer and
+archive pins; `plugin/workflows_test.go` keeps the pinned-runner check in the
+plugin test suite that survives retirement.
+
+The committed `discord-rpc.wasm` carries the same manifest. A plugin-module test
+reads its embedded `cliamp` custom section and fails when the artifact's ID,
+version, events, or permissions drift from the source. Rebuild and recopy the
+artifact whenever `plugin/plugin.json` changes, and at the tag:
+`cliamp plugins install` fetches the wasm from `raw.githubusercontent.com` at
+that tag, so the committed file is what users download.
 
 Which number moves for which change, and how a release is cut, is the
 [release contract](releasing.md). This section only says where the number is
