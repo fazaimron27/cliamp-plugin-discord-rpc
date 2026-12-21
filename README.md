@@ -142,6 +142,8 @@ Normal use needs no configuration. Optional settings live in Cliamp's
 | `lastfm_api_key` | Optional Last.fm API key for exact Last.fm pages and images. |
 | `large_image` | Discord application asset key; blank uses `cliamp`. |
 | `large_text` | Hover text under the large image; blank uses the default. |
+| `cta_label` | Optional label for a custom first button; set together with `cta_url` (1-32 characters). |
+| `cta_url` | Optional HTTPS URL for that first button; set together with `cta_label` (up to 512 characters). |
 
 ```toml
 [plugins.discord-rpc]
@@ -149,6 +151,8 @@ Normal use needs no configuration. Optional settings live in Cliamp's
 # app_id = ""          # your own Discord application ID
 # large_image = ""     # your own Discord application asset key
 # large_text = ""      # hover text under that image
+# cta_label = ""       # optional custom first button label
+# cta_url = ""         # matching HTTPS URL
 ```
 
 ### Set it up from Cliamp
@@ -157,11 +161,23 @@ Normal use needs no configuration. Optional settings live in Cliamp's
 cliamp setup plugins.discord-rpc
 ```
 
-The form edits the four keys above and writes only `[plugins.discord-rpc]`;
+The form edits the keys above and writes only `[plugins.discord-rpc]`;
 `enabled`, comments, and unrelated sections stay as they are. Restart Cliamp
 after saving so the plugin reads the new values. The Last.fm key is a regular
 config value, not a secret-store field; keep `config.toml` readable only by
 your user.
+
+### Custom button (optional)
+
+By default the card has one fixed button, `Run Cliamp in your terminal`,
+linking to <https://www.cliamp.stream/>. Set both `cta_label` and `cta_url` to
+add one static custom button ahead of it on every track. The label is 1-32
+characters, the URL must be HTTPS with a host and no embedded credentials, and
+the URL is capped at 512 characters. The values are not templates, so they stay
+the same for every track. If only one field is set or validation fails, the
+plugin logs a warning and omits the custom button, leaving the card with the
+fixed app button. The title, artwork, and artist line still keep their own
+track and artist links, and Discord allows at most two buttons in total.
 
 ### Last.fm (optional)
 

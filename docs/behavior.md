@@ -234,18 +234,26 @@ when the playback path identifies one, otherwise the catalog's exact page when
 a lookup resolved one, otherwise neither is linked. A search page is never used
 for the title or artwork link.
 
-The first button follows the same order and one step further, and its label
-names the destination after a single neutral verb:
+The first button is an optional, user-configured static CTA. When both
+`cta_label` and `cta_url` are set and valid, every card carries that button
+ahead of the fixed app button:
 
-- provider track page: `Open in <Provider>`;
-- catalog track page: `Open in Last.fm` or `Open in MusicBrainz`;
-- otherwise a MusicBrainz recording search for the artist and title, labelled
-  `Open in MusicBrainz`;
-- if there is no artist or no title, no track button is added.
+- `cta_label` is trimmed and must be 1-32 characters, with no control
+  characters;
+- `cta_url` is trimmed and must be an HTTPS URL with a non-empty host, no
+  embedded credentials, no whitespace, and at most 512 characters;
+- set both fields or neither. If one field is missing or either value is
+  invalid, the custom button is omitted and the plugin logs a warning once
+  when the engine is created;
+- the configured label and URL are static for every track, with no per-track
+  placeholders.
 
 The second button is always `Run Cliamp in your terminal`, linking to
-<https://www.cliamp.stream/>. Discord renders at most two buttons, so every
-card carries the app button and, when available, one destination button.
+<https://www.cliamp.stream/>. Discord renders at most two buttons, so a card
+carries either the custom button and the app button, or the app button alone.
+The card no longer builds a dynamic `Open in <destination>` track button; the
+title and artwork keep the track page link and the artist line keeps the artist
+link.
 
 The artist link has its own precedence. No artist identifier exists in the
 pipeline, so the provider can only offer a search. The artist links to the
@@ -255,7 +263,7 @@ to the exact artist page a catalog supplied (Last.fm first, then MusicBrainz);
 otherwise to a MusicBrainz artist search for the name. A blank artist leaves
 the state line unlinked. The provider search outranks an exact catalog page
 because a player using that provider should send the artist link to the same
-service as the title and button.
+service as the title and artwork.
 
 Public links are produced by allowlists rather than by rewriting untrusted
 values. `internal/tracklink` recognizes three mechanisms, each guaranteeing
@@ -333,6 +341,10 @@ escape the artist name for their destination.
 - **Catalog failures:** Last.fm refusals, SoundCloud errors, and MusicBrainz
   failures are reported beside the merged artwork answer and logged once per
   distinct error; the card still publishes with whatever sources succeeded.
+- **Invalid custom CTA:** a half-configured, overlong, or non-HTTPS custom
+  button is logged as a warning once when the engine is created and omitted
+  from every card; the fixed app button and the rest of the activity still
+  publish.
 
 ## Diagnostics data
 
