@@ -3,7 +3,7 @@ package provider
 // This file owns everything SoundCloud-specific: its page pass-through rules,
 // reserved profile namespaces, artist search route, the i1-i4.sndcdn.com
 // cover hosts accepted for oEmbed artwork, and the helper that exposes the
-// validated track page to the artwork source.
+// validated track page to the provider artwork source under provider/artwork.
 
 import "net/url"
 
@@ -39,8 +39,8 @@ func soundcloudArtistSearch(name string) string {
 }
 
 // SoundCloudTrack reports the canonical SoundCloud track page for path. It is
-// the same URL Find publishes, exposed because the artwork source has to ask
-// SoundCloud about exactly the page the card links to. A path another provider
+// the same URL Find publishes, exposed because the provider artwork source has
+// to ask SoundCloud about exactly the page the card links to. A path another provider
 // owns, a SoundCloud profile or set, and a local file all report false rather
 // than a URL that does not describe the track.
 func SoundCloudTrack(path string) (string, bool) {

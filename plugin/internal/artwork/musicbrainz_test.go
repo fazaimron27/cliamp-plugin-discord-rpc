@@ -231,7 +231,7 @@ func TestMusicBrainzRemembersSearchesAndMisses(t *testing.T) {
 		t.Errorf("requests = %d; want the remembered answer served without a request", got)
 	}
 
-	now = now.Add(cacheTTL + time.Second)
+	now = now.Add(CacheTTL + time.Second)
 	miss, err := resolver.Search(context.Background(), "Nobody", "Nothing")
 	if err != nil {
 		t.Fatal(err)
@@ -246,12 +246,12 @@ func TestMusicBrainzRemembersSearchesAndMisses(t *testing.T) {
 		t.Errorf("requests = %d; want the expired answer refetched and the miss remembered", got)
 	}
 
-	now = now.Add(failureRetry + time.Second)
+	now = now.Add(FailureRetry + time.Second)
 	if _, err := resolver.Search(context.Background(), "Nobody", "Nothing"); err != nil {
 		t.Fatal(err)
 	}
 	if got := server.requests(); got != 3 {
-		t.Errorf("requests = %d; want the miss retried after failureRetry", got)
+		t.Errorf("requests = %d; want the miss retried after FailureRetry", got)
 	}
 }
 
@@ -495,7 +495,7 @@ func TestMusicBrainzRemembersCoverAnswers(t *testing.T) {
 	}
 
 	status = http.StatusNotFound
-	now = now.Add(cacheTTL + time.Second)
+	now = now.Add(CacheTTL + time.Second)
 	if _, err := resolver.Cover(context.Background(), singleGroup); err != nil {
 		t.Fatal(err)
 	}
@@ -506,12 +506,12 @@ func TestMusicBrainzRemembersCoverAnswers(t *testing.T) {
 		t.Fatalf("requests = %d; want the missing cover remembered", requests)
 	}
 
-	now = now.Add(failureRetry + time.Second)
+	now = now.Add(FailureRetry + time.Second)
 	if _, err := resolver.Cover(context.Background(), singleGroup); err != nil {
 		t.Fatal(err)
 	}
 	if requests != 3 {
-		t.Fatalf("requests = %d; want the missing cover retried after failureRetry", requests)
+		t.Fatalf("requests = %d; want the missing cover retried after FailureRetry", requests)
 	}
 }
 

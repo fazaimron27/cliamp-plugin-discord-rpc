@@ -40,7 +40,7 @@ will see.
 1. Decide the new version and update every pin in one change:
    - `pluginVersion` in `plugin/version.go`;
    - `version` in `plugin/plugin.json`;
-   - `userAgent` in `plugin/internal/artwork/lastfm.go`;
+   - `UserAgent` in `plugin/internal/artwork/fetch.go`;
    - version mentions in `README.md` and `docs/building.md`.
 
    `plugin/release_test.go` scans those files and fails until they agree. For a

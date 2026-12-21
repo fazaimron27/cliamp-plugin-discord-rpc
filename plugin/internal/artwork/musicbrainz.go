@@ -61,7 +61,7 @@ const (
 	// musicBrainzAgent is the descriptive client MusicBrainz asks for: the
 	// binary and release, then a contact URL so an operator can attribute the
 	// traffic.
-	musicBrainzAgent = userAgent +
+	musicBrainzAgent = UserAgent +
 		" (https://github.com/fazaimron27/cliamp-plugin-discord-rpc)"
 
 	// musicBrainzEscape is the Lucene metacharacter set. A quote, colon or
@@ -110,8 +110,8 @@ type searchLookup struct {
 	expires time.Time
 }
 
-// coverLookup is a remembered cover answer. A URL is held for cacheTTL; its
-// absence for failureRetry, like every other miss in this package.
+// coverLookup is a remembered cover answer. A URL is held for CacheTTL; its
+// absence for FailureRetry, like every other miss in this package.
 type coverLookup struct {
 	image   string
 	expires time.Time
@@ -367,7 +367,7 @@ func (r *MusicBrainz) head(ctx context.Context, rawURL string) (int, error) {
 }
 
 // request issues one GET request and returns its body, capped at
-// maxResponseSize. A status other than 200 is reported as a provider failure,
+// MaxResponseSize. A status other than 200 is reported as a provider failure,
 // because a search has no use for a body it could not decode.
 func (r *MusicBrainz) request(ctx context.Context, method, rawURL string) ([]byte, error) {
 	body, err := r.fetch(ctx, method, rawURL)
@@ -439,8 +439,8 @@ func (r *MusicBrainz) once(ctx context.Context, method, rawURL string) (response
 		return responseBody{status: response.Status}, nil
 	}
 	body := response.Body
-	if len(body) > maxResponseSize {
-		body = body[:maxResponseSize]
+	if len(body) > MaxResponseSize {
+		body = body[:MaxResponseSize]
 	}
 	return responseBody{status: response.Status, body: body}, nil
 }
@@ -496,21 +496,21 @@ func (r *MusicBrainz) pace(ctx context.Context) error {
 	return nil
 }
 
-// rememberSearch records a search answer. A match is held for cacheTTL; no
-// match is retried after failureRetry, like every other miss in this package.
+// rememberSearch records a search answer. A match is held for CacheTTL; no
+// match is retried after FailureRetry, like every other miss in this package.
 func (r *MusicBrainz) rememberSearch(key string, match Match) {
 	r.cacheMu.Lock()
 	defer r.cacheMu.Unlock()
 	r.forget()
-	expires := r.now().Add(failureRetry)
+	expires := r.now().Add(FailureRetry)
 	if match.TrackURL != "" {
-		expires = r.now().Add(cacheTTL)
+		expires = r.now().Add(CacheTTL)
 	}
 	r.searches[key] = searchLookup{match: match, expires: expires}
 }
 
 // rememberCover records a cover answer with the same split: an image is held
-// for cacheTTL, its absence is retried after failureRetry.
+// for CacheTTL, its absence is retried after FailureRetry.
 func (r *MusicBrainz) rememberCover(releaseGroup, image string) {
 	r.cacheMu.Lock()
 	defer r.cacheMu.Unlock()
@@ -533,9 +533,9 @@ func (r *MusicBrainz) cover(releaseGroup string) (coverLookup, bool) {
 // coverExpiry is the TTL for a remembered cover answer.
 func coverExpiry(image string) time.Duration {
 	if image != "" {
-		return cacheTTL
+		return CacheTTL
 	}
-	return failureRetry
+	return FailureRetry
 }
 
 // forget drops expired entries so the maps only hold live answers. The caller

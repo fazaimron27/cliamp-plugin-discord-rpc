@@ -8,11 +8,14 @@ package artwork
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // lastFMReturning serves a track.getInfo response carrying the given body, so a
@@ -649,69 +652,54 @@ func TestResolverFillsMusicBrainzArtistPageForRouteLessProvider(t *testing.T) {
 	}
 }
 
-// soundCloudAnswering serves one oEmbed answer at the status and body a test
-// chooses, and counts every request it saw.
-func soundCloudAnswering(t *testing.T, status int, body string) (resolver *SoundCloud, requests *int) {
-	t.Helper()
-	count := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		count++
-		if status != http.StatusOK {
-			w.WriteHeader(status)
-			return
-		}
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(server.Close)
-	return NewSoundCloud(
-		WithSoundCloudEndpoint(server.URL),
-		WithSoundCloudFetcher(fetcherFor(server.Client())),
-	), &count
-}
-
-// A SoundCloud track's own cover is the provider's art, so it outranks both
-// catalog images and leaves MusicBrainz with nothing to do. This is the whole
-// point of the source: the card no longer depends on the residue lookup.
-func TestResolverPrefersSoundCloudArtworkOverTheCatalogs(t *testing.T) {
-	const cover = "https://i1.sndcdn.com/artworks-abc-t500x500.jpg"
-	soundCloud, soundCloudRequests := soundCloudAnswering(t, http.StatusOK,
-		`{"thumbnail_url":"`+cover+`"}`)
+// A provider-specific source's cover is the provider's own art, so it outranks
+// both catalog images and leaves MusicBrainz with nothing to do while the
+// catalog pages still survive the merge.
+func TestResolverPrefersProviderArtworkOverTheCatalogs(t *testing.T) {
+	source := &fakeProviderSource{
+		resolve: func(context.Context, Request, provider.Target) (ProviderResult, error) {
+			return ProviderResult{Image: providerArtworkImage}, nil
+		},
+	}
 	musicBrainz, _, musicBrainzRequests := musicBrainzResidue(t)
 	resolver := Resolver{
-		LastFM:      lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","album":{"image":[{"#text":"https://img/lastfm.jpg"}]}}}`),
-		SoundCloud:  soundCloud,
-		MusicBrainz: musicBrainz,
+		LastFM:          lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"},"album":{"image":[{"#text":"https://i.scdn.co/image/lastfm.jpg"}]}}}`),
+		ProviderSources: []ProviderSource{source},
+		MusicBrainz:     musicBrainz,
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{
-		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+		Path: "/music/song.flac", Artist: "A", Title: "T",
 	})
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
-	if info.Image != cover {
-		t.Errorf("Image = %q; want the SoundCloud cover", info.Image)
+	if info.Image != providerArtworkImage {
+		t.Errorf("Image = %q; want the provider artwork %q", info.Image, providerArtworkImage)
+	}
+	if info.TrackURL != "https://www.last.fm/music/A/_/T" || info.ArtistURL != "https://www.last.fm/music/A" {
+		t.Errorf("links = %+v; want the Last.fm pages kept", info)
 	}
 	if *musicBrainzRequests != 0 {
-		t.Errorf("MusicBrainz requests = %d; want 0 once the provider answered", *musicBrainzRequests)
+		t.Errorf("MusicBrainz requests = %d; want 0 once the provider source answered", *musicBrainzRequests)
 	}
-	if *soundCloudRequests != 1 {
-		t.Errorf("SoundCloud requests = %d; want 1", *soundCloudRequests)
+	if source.calls != 1 {
+		t.Errorf("source calls = %d; want 1", source.calls)
 	}
 }
 
-// A SoundCloud track its own document cannot cover is exactly the residue
-// MusicBrainz still exists for: the provider was asked first and answered
-// with no image, so the catalog fallback runs.
-func TestResolverFallsBackToMusicBrainzWithoutSoundCloudArtwork(t *testing.T) {
-	soundCloud, soundCloudRequests := soundCloudAnswering(t, http.StatusNotFound, "")
+// A track its provider source cannot cover is exactly the residue MusicBrainz
+// still exists for: the provider source was asked first and returned no image,
+// so the catalog fallback runs.
+func TestResolverFallsBackToMusicBrainzWithoutProviderArtwork(t *testing.T) {
+	source := &fakeProviderSource{}
 	musicBrainz, baseURL, musicBrainzRequests := musicBrainzResidue(t)
 	resolver := Resolver{
-		LastFM:      NewLastFM(""),
-		SoundCloud:  soundCloud,
-		MusicBrainz: musicBrainz,
+		LastFM:          NewLastFM(""),
+		ProviderSources: []ProviderSource{source},
+		MusicBrainz:     musicBrainz,
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{
-		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+		Path: "/music/song.flac", Artist: "A", Title: "T",
 	})
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
@@ -720,29 +708,33 @@ func TestResolverFallsBackToMusicBrainzWithoutSoundCloudArtwork(t *testing.T) {
 	if info.Image != want {
 		t.Errorf("Image = %q; want the MusicBrainz fallback %q", info.Image, want)
 	}
-	if *soundCloudRequests != 1 {
-		t.Errorf("SoundCloud requests = %d; want the provider asked first", *soundCloudRequests)
+	if source.calls != 1 {
+		t.Errorf("source calls = %d; want the provider source asked first", source.calls)
 	}
 	if *musicBrainzRequests != 2 {
 		t.Errorf("MusicBrainz requests = %d; want the fallback lookup", *musicBrainzRequests)
 	}
 }
 
-// A refused SoundCloud request is a failure beside the answer, not the end of
-// the card: the pages and the catalog fallback still publish.
-func TestResolverReportsASoundCloudFailureAndKeepsTheAnswer(t *testing.T) {
-	soundCloud, _ := soundCloudAnswering(t, http.StatusServiceUnavailable, "")
-	musicBrainz, baseURL, requests := musicBrainzResidue(t)
+// A failed provider source is a failure beside the answer, not the end of the
+// card: the catalog pages and fallback still publish.
+func TestResolverReportsAProviderSourceFailureAndKeepsTheAnswer(t *testing.T) {
+	source := &fakeProviderSource{
+		resolve: func(context.Context, Request, provider.Target) (ProviderResult, error) {
+			return ProviderResult{}, errors.New("provider artwork returned HTTP 503")
+		},
+	}
+	musicBrainz, baseURL, musicBrainzRequests := musicBrainzResidue(t)
 	resolver := Resolver{
-		LastFM:      lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`),
-		SoundCloud:  soundCloud,
-		MusicBrainz: musicBrainz,
+		LastFM:          lastFMReturning(t, `{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`),
+		ProviderSources: []ProviderSource{source},
+		MusicBrainz:     musicBrainz,
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{
-		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
+		Path: "/music/song.flac", Artist: "A", Title: "T",
 	})
-	if err == nil || !strings.Contains(err.Error(), "SoundCloud returned HTTP 503") {
-		t.Fatalf("Resolve() error = %v; want the provider named", err)
+	if err == nil || !strings.Contains(err.Error(), "provider artwork returned HTTP 503") {
+		t.Fatalf("Resolve() error = %v; want the provider source named", err)
 	}
 	if info.TrackURL != "https://www.last.fm/music/A/_/T" || info.ArtistURL != "https://www.last.fm/music/A" {
 		t.Errorf("links = %+v; want the Last.fm pages kept", info)
@@ -750,23 +742,26 @@ func TestResolverReportsASoundCloudFailureAndKeepsTheAnswer(t *testing.T) {
 	if info.Image != baseURL+"/release-group/00000000-0000-0000-0000-000000000006/front-500" {
 		t.Errorf("Image = %q; want the catalog fallback", info.Image)
 	}
-	if *requests != 2 {
-		t.Errorf("MusicBrainz requests = %d; want the fallback lookup", *requests)
+	if *musicBrainzRequests != 2 {
+		t.Errorf("MusicBrainz requests = %d; want the fallback lookup", *musicBrainzRequests)
 	}
 }
 
-// A cover the player already supplied is free and exact, so the SoundCloud
-// document is not asked about at all.
-func TestResolverDoesNotAskSoundCloudWhenThePlayerSuppliedTheCover(t *testing.T) {
-	const cover = "https://i1.sndcdn.com/artworks-player-t500x500.jpg"
-	soundCloud, requests := soundCloudAnswering(t, http.StatusOK,
-		`{"thumbnail_url":"https://i1.sndcdn.com/artworks-document-t500x500.jpg"}`)
+// A cover the player already supplied is free and exact, so a provider-specific
+// source is not asked about at all.
+func TestResolverDoesNotAskProviderSourceWhenThePlayerSuppliedTheCover(t *testing.T) {
+	const cover = "https://resources.tidal.com/images/player.jpg"
+	source := &fakeProviderSource{
+		resolve: func(context.Context, Request, provider.Target) (ProviderResult, error) {
+			return ProviderResult{Image: providerArtworkImage}, nil
+		},
+	}
 	resolver := Resolver{
-		LastFM:     NewLastFM(""),
-		SoundCloud: soundCloud,
+		LastFM:          NewLastFM(""),
+		ProviderSources: []ProviderSource{source},
 	}
 	info, err := finalAnswer(context.Background(), resolver, Request{
-		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T", AlbumArtURL: cover,
+		Path: "/music/song.flac", Artist: "A", Title: "T", AlbumArtURL: cover,
 	})
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
@@ -774,7 +769,35 @@ func TestResolverDoesNotAskSoundCloudWhenThePlayerSuppliedTheCover(t *testing.T)
 	if info.Image != cover {
 		t.Errorf("Image = %q; want the player's cover", info.Image)
 	}
-	if *requests != 0 {
-		t.Errorf("SoundCloud requests = %d; want 0 when the player already answered", *requests)
+	if source.calls != 0 {
+		t.Errorf("source calls = %d; want 0 when the player already answered", source.calls)
+	}
+}
+
+// The derived tier is also free and exact, so the provider-specific source
+// stays idle for a video path whose thumbnail is already known.
+func TestResolverDoesNotAskProviderSourceWhenTheDerivedTierSuppliedTheCover(t *testing.T) {
+	const thumbnail = "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
+	source := &fakeProviderSource{
+		resolve: func(context.Context, Request, provider.Target) (ProviderResult, error) {
+			return ProviderResult{Image: providerArtworkImage}, nil
+		},
+	}
+	resolver := Resolver{
+		Derived:         func(string) (string, bool) { return thumbnail, true },
+		LastFM:          NewLastFM(""),
+		ProviderSources: []ProviderSource{source},
+	}
+	info, err := finalAnswer(context.Background(), resolver, Request{
+		Path: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Artist: "A", Title: "T",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if info.Image != thumbnail {
+		t.Errorf("Image = %q; want the derived thumbnail", info.Image)
+	}
+	if source.calls != 0 {
+		t.Errorf("source calls = %d; want 0 when the derived tier already answered", source.calls)
 	}
 }

@@ -544,6 +544,47 @@ func TestEngineArtworkLookupRepublishesWithImageAndLinks(t *testing.T) {
 	}
 }
 
+// The engine composes provider-specific artwork sources through the generic
+// resolver; a SoundCloud track without a carried cover asks oEmbed and
+// republishes with that cover.
+func TestEngineUsesProviderOwnedSoundCloudArtwork(t *testing.T) {
+	host := newFakeHost()
+	const cover = "https://i1.sndcdn.com/artworks-engine-t500x500.jpg"
+	host.fetchFn = func(request artwork.FetchRequest) (artwork.FetchResponse, error) {
+		if !strings.Contains(request.URL, "https://soundcloud.com/oembed?") {
+			t.Fatalf("unexpected fetch URL %q", request.URL)
+		}
+		return artwork.FetchResponse{Status: 200, Body: []byte(`{"thumbnail_url":"` + cover + `"}`)}, nil
+	}
+	now := time.Unix(1000, 0)
+	var results []PublishResult
+	engine := newTestEngine(host, Config{}, &now, &results)
+	state := playback.State{
+		Status: "playing", Title: "Track", Artist: "Artist", Album: "Album",
+		Path: "https://soundcloud.com/artist/song", Duration: 200, Position: 20,
+	}
+	engine.UpdateState(state, false, now)
+	tickUntilPublishes(t, engine, host, &now, &results, 2)
+	if len(host.fetches) != 1 {
+		t.Fatalf("fetches = %d, want one SoundCloud oEmbed request", len(host.fetches))
+	}
+	if !strings.Contains(host.fetches[0].URL, "url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Fsong") {
+		t.Errorf("oEmbed URL = %q; want the canonical track page as url", host.fetches[0].URL)
+	}
+	if len(host.sets) < 2 {
+		t.Fatalf("SET_ACTIVITY frames = %d, want initial and artwork republish", len(host.sets))
+	}
+	updated := host.sets[len(host.sets)-1]
+	for _, wanted := range []string{
+		cover,
+		"https://soundcloud.com/artist/song",
+	} {
+		if !strings.Contains(updated, wanted) {
+			t.Errorf("updated SET_ACTIVITY missing %q: %s", wanted, updated)
+		}
+	}
+}
+
 // Cliamp v3's official provider plugins hand the plugin a stable plugin://
 // path; the card still links the provider track page and keeps the cover.
 func TestEnginePublishesCliampPluginProviderTrackLink(t *testing.T) {

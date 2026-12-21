@@ -8,6 +8,20 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
+)
+
+const (
+	// UserAgent identifies the plugin in requests to public catalog and
+	// provider services.
+	UserAgent = "cliamp-discord-rpc/3.0.0"
+	// MaxResponseSize caps how much of any catalog response is retained.
+	MaxResponseSize = 1 << 20
+	// FailureRetry is how long a missing answer stands before it is asked
+	// about again.
+	FailureRetry = 30 * time.Second
+	// CacheTTL bounds how long a resolved URL is reused.
+	CacheTTL = time.Hour
 )
 
 const (

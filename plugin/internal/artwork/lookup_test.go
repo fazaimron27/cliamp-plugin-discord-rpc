@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 type scriptedFetcher struct {
@@ -163,18 +165,28 @@ func TestLookupMakesAtMostOneRequestPerStep(t *testing.T) {
 		switch {
 		case strings.Contains(request.URL, "ws.audioscrobbler.com"):
 			return FetchResponse{Status: 200, Body: []byte(`{"track":{"url":"https://www.last.fm/music/A/_/T","artist":{"url":"https://www.last.fm/music/A"}}}`)}, nil
-		case strings.Contains(request.URL, "soundcloud.com/oembed"):
-			return FetchResponse{Status: 200, Body: []byte(`{"thumbnail_url":"https://i1.sndcdn.com/artworks-x.jpg"}`)}, nil
+		case request.URL == "https://provider.example/track":
+			return FetchResponse{Status: 200}, nil
 		case request.Method == "HEAD":
 			return FetchResponse{Status: 404}, nil
 		default:
 			return FetchResponse{Status: 200, Body: []byte(`{"recordings":[]}`)}, nil
 		}
 	}}
+	source := &fakeProviderSource{resolve: func(ctx context.Context, _ Request, _ provider.Target) (ProviderResult, error) {
+		response, err := fetcher.Fetch(ctx, FetchRequest{Method: "GET", URL: "https://provider.example/track"})
+		if err != nil {
+			return ProviderResult{}, err
+		}
+		if response.Status != 200 {
+			return ProviderResult{}, errors.New("provider source request failed")
+		}
+		return ProviderResult{Image: providerArtworkImage}, nil
+	}}
 	now := time.Unix(100, 0)
 	resolver := Resolver{
-		LastFM:     NewLastFM("key", WithLastFMFetcher(fetcher)),
-		SoundCloud: NewSoundCloud(WithSoundCloudFetcher(fetcher)),
+		LastFM:          NewLastFM("key", WithLastFMFetcher(fetcher)),
+		ProviderSources: []ProviderSource{source},
 		MusicBrainz: NewMusicBrainz(
 			WithMusicBrainzFetcher(fetcher),
 			WithMusicBrainzInterval(0),
@@ -182,9 +194,7 @@ func TestLookupMakesAtMostOneRequestPerStep(t *testing.T) {
 			WithMusicBrainzClock(func() time.Time { return now }),
 		),
 	}
-	lookup, begin := resolver.Begin(Request{
-		Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T",
-	})
+	lookup, begin := resolver.Begin(Request{Path: "/music/song.flac", Artist: "A", Title: "T"})
 	if begin.Report {
 		t.Fatalf("Begin() unexpectedly reported %+v", begin)
 	}
@@ -203,8 +213,8 @@ func TestLookupMakesAtMostOneRequestPerStep(t *testing.T) {
 			if result.Err != nil {
 				t.Fatalf("lookup error = %v", result.Err)
 			}
-			if result.Info.Image != "https://i1.sndcdn.com/artworks-x.jpg" {
-				t.Fatalf("Image = %q, want SoundCloud cover", result.Info.Image)
+			if result.Info.Image != providerArtworkImage {
+				t.Fatalf("Image = %q, want provider artwork", result.Info.Image)
 			}
 			return
 		}
@@ -311,25 +321,26 @@ func TestLookupJoinsFailuresAndKeepsPartialAnswer(t *testing.T) {
 		switch {
 		case strings.Contains(request.URL, "ws.audioscrobbler.com"):
 			return FetchResponse{Status: 403}, nil
-		case strings.Contains(request.URL, "soundcloud.com/oembed"):
-			return FetchResponse{Status: 503}, nil
 		case request.Method == "HEAD":
 			return FetchResponse{Status: 200}, nil
 		default:
 			return FetchResponse{Status: 200, Body: []byte(`{"recordings":[{"id":"00000000-0000-0000-0000-000000000003","score":100,"title":"T","artist-credit":[{"artist":{"id":"00000000-0000-0000-0000-000000000004"}}],"releases":[{"release-group":{"id":"00000000-0000-0000-0000-000000000006","primary-type":"Album"}}]}]}`)}, nil
 		}
 	}}
+	source := &fakeProviderSource{resolve: func(context.Context, Request, provider.Target) (ProviderResult, error) {
+		return ProviderResult{}, errors.New("provider artwork returned HTTP 503")
+	}}
 	resolver := Resolver{
-		LastFM:      NewLastFM("key", WithLastFMFetcher(fetcher)),
-		SoundCloud:  NewSoundCloud(WithSoundCloudFetcher(fetcher)),
-		MusicBrainz: NewMusicBrainz(WithMusicBrainzFetcher(fetcher), WithMusicBrainzInterval(0), WithMusicBrainzSingleAttempt()),
+		LastFM:          NewLastFM("key", WithLastFMFetcher(fetcher)),
+		ProviderSources: []ProviderSource{source},
+		MusicBrainz:     NewMusicBrainz(WithMusicBrainzFetcher(fetcher), WithMusicBrainzInterval(0), WithMusicBrainzSingleAttempt()),
 	}
-	lookup, _ := resolver.Begin(Request{Path: "https://soundcloud.com/artist/song", Artist: "A", Title: "T"})
+	lookup, _ := resolver.Begin(Request{Path: "/music/song.flac", Artist: "A", Title: "T"})
 	reports, err, _ := runIncremental(t, lookup, nil)
 	if err == nil {
 		t.Fatal("lookup reported no error")
 	}
-	if !strings.Contains(err.Error(), "Last.fm") || !strings.Contains(err.Error(), "SoundCloud returned HTTP 503") {
+	if !strings.Contains(err.Error(), "Last.fm") || !strings.Contains(err.Error(), "provider artwork returned HTTP 503") {
 		t.Fatalf("error = %v, want both failures joined", err)
 	}
 	if len(reports) != 1 {
