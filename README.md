@@ -73,6 +73,12 @@ Cliamp reads `allowed_ipc` only at startup, so save the file, fully quit and
 restart Cliamp, and then start or play a track. `cliamp plugins reload` reloads
 the plugin but not the allowlist.
 
+```toml
+[plugins]
+# Keep existing keys in this section.
+allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]
+```
+
 ### Uninstall
 
 ```sh

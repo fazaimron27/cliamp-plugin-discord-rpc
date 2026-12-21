@@ -15,9 +15,9 @@ checkouts instead of installing a release artifact. For normal use, follow the
 
 ## Build Cliamp
 
-The plugin uses Cliamp's plugin local IPC support, available from Cliamp
-v3.1.0. Build that release tag (or a checkout carrying the same local IPC
-change) and put its binary on `PATH` as `cliamp`:
+The plugin uses Cliamp's plugin local IPC support, available from
+Cliamp v3.1.0. Build that release tag (or a checkout carrying the same local
+IPC change) and put its binary on `PATH` as `cliamp`:
 
 ```sh
 git clone --branch v3.1.0 --single-branch https://github.com/bjarneo/cliamp.git cliamp-v3
