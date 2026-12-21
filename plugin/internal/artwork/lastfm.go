@@ -316,7 +316,7 @@ func (r *LastFM) Enabled() bool {
 // be refused here rather than by an allowlist downstream.
 func lastFMURL(raw string) string {
 	parsed, ok := tracklink.PublishableHTTPS(raw)
-	if !ok || parsed.Host == "" {
+	if !ok || parsed.Hostname() == "" {
 		return ""
 	}
 	return raw

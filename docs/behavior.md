@@ -112,7 +112,10 @@ non-200 answer is reported as `SoundCloud returned HTTP ...`.
 **Last.fm.** Lookup runs only when `plugins.discord-rpc.lastfm_api_key` is
 configured. The plugin calls `track.getInfo` with the API key and reads the
 track's public page, the artist's public page, and the largest valid HTTPS
-image in the album image list. A refusal from Last.fm is reported with
+image in the album image list. Each returned page URL must be HTTPS and name
+a host; credential-bearing or hostless values, including a port-only
+authority such as `https://:443/`, are dropped without costing the image or
+the other page. A refusal from Last.fm is reported with
 Last.fm's own code and message, such as `Last.fm error 33: Pro Required -
 ...`, whether it arrives in an HTTP 200 error object or a non-200 body. A
 refusal costs only Last.fm's contribution; the resolver falls through to the

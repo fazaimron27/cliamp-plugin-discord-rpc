@@ -389,6 +389,13 @@ func TestLastFMResolveKeepsAPageItCanVouchForAndDropsTheOthers(t *testing.T) {
 			wantTrack:  "",
 			wantArtist: "https://www.last.fm/music/Artist",
 		},
+		{
+			name:       "a track page with a port but no host is dropped while the artist page survives",
+			track:      "https://:443/music/Artist/_/Track",
+			artist:     "https://www.last.fm/music/Artist",
+			wantTrack:  "",
+			wantArtist: "https://www.last.fm/music/Artist",
+		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
