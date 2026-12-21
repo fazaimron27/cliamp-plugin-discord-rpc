@@ -544,6 +544,39 @@ func TestEngineArtworkLookupRepublishesWithImageAndLinks(t *testing.T) {
 	}
 }
 
+// Cliamp v3's official provider plugins hand the plugin a stable plugin://
+// path; the card still links the provider track page and keeps the cover.
+func TestEnginePublishesCliampPluginProviderTrackLink(t *testing.T) {
+	host := newFakeHost()
+	now := time.Unix(1000, 0)
+	var results []PublishResult
+	engine := newTestEngine(host, Config{}, &now, &results)
+	state := playback.State{
+		Status: "playing", Title: "Track", Artist: "Artist", Album: "Album",
+		Path:        "plugin://tidal/123456789",
+		AlbumArtURL: "https://resources.tidal.com/images/1b2c3d4e/640x640.jpg",
+		Duration:    240, Position: 30,
+	}
+	engine.UpdateState(state, false, now)
+	tickUntilPublishes(t, engine, host, &now, &results, 2)
+
+	if len(host.sets) != 2 {
+		t.Fatalf("SET_ACTIVITY frames = %d, want the initial card and artwork update", len(host.sets))
+	}
+	updated := host.sets[1]
+	for _, wanted := range []string{
+		"https://tidal.com/browse/track/123456789",
+		"https://resources.tidal.com/images/1b2c3d4e/640x640.jpg",
+	} {
+		if !strings.Contains(updated, wanted) {
+			t.Fatalf("SET_ACTIVITY missing %q: %s", wanted, updated)
+		}
+	}
+	if len(host.fetches) != 0 {
+		t.Fatalf("fetches = %d, want none for a track with provider page and cover", len(host.fetches))
+	}
+}
+
 // A valid configured CTA is published ahead of the fixed app button and is the
 // only destination button on the card; the provider link still stays on the
 // title and artwork.

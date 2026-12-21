@@ -13,8 +13,9 @@ package tracklink
 // The three mechanisms are different in kind, and each one guarantees less
 // than the one before it:
 //
-//   - URI translation: a spotify:track:<id> or tidal://track/<id> URI has no
-//     public form of its own, so it is translated into one.
+//   - URI translation: a spotify:track:<id>, tidal://track/<id>, or
+//     plugin://tidal/<id> URI has no public form of its own, so it is
+//     translated into one.
 //   - URL rebuild: a YouTube watch URL or a NetEase page URL is already
 //     public, so it is published only after its host is checked and its
 //     identity rebuilt from the id.
@@ -48,6 +49,9 @@ const (
 	tidalTrackPrefix     = "tidal://track/"
 	yandexTrackPrefix    = "yandex:track:"
 	qobuzTrackPrefix     = "qobuz://track/"
+	tidalPluginPrefix    = "plugin://tidal/"
+	yandexPluginPrefix   = "plugin://yandex/"
+	qobuzPluginPrefix    = "plugin://qobuz/"
 
 	youtubeHost      = "youtube.com"
 	youtubeMusicHost = "music.youtube.com"
@@ -151,6 +155,12 @@ func SoundCloudTrack(path string) (string, bool) {
 // into, and the check its id has to pass. A prefix that matches and an id that
 // fails is a refusal rather than a reason to try the next entry, which is what
 // keeps spotify:track:abc?x=1 from reaching a looser row below it.
+//
+// Tidal, Yandex Music and Qobuz have two rows each: the legacy provider URI
+// and the plugin:// URI Cliamp v3 builds from an official provider plugin's
+// opaque id. The plugin id is the authority segment, so the prefix is the
+// allowlist and the id must still be bare decimal; Cliamp percent-escapes an
+// id, but a numeric id needs no escaping, so an escaped one is refused.
 var uriTranslations = []struct {
 	prefix   string
 	provider string
@@ -162,6 +172,9 @@ var uriTranslations = []struct {
 	{tidalTrackPrefix, tidalName, "https://tidal.com/browse/track/%s", isNumericID},
 	{yandexTrackPrefix, yandexName, "https://music.yandex.ru/track/%s", isNumericID},
 	{qobuzTrackPrefix, qobuzName, "https://play.qobuz.com/track/%s", isNumericID},
+	{tidalPluginPrefix, tidalName, "https://tidal.com/browse/track/%s", isNumericID},
+	{yandexPluginPrefix, yandexName, "https://music.yandex.ru/track/%s", isNumericID},
+	{qobuzPluginPrefix, qobuzName, "https://play.qobuz.com/track/%s", isNumericID},
 }
 
 // fromURIPrefix translates a provider URI into its public page. The id is
