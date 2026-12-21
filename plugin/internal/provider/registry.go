@@ -39,7 +39,7 @@ type Definition struct {
 // definitions is the complete closed inventory of Cliamp's 26 sources.
 //
 // The linkable entries come first in the order Resolve walks them: opaque URI
-// translations, then URL rebuilds for video and NetEase, then page
+// translations, then URL rebuilds for video, NetEase, and Bilibili, then page
 // pass-through. The remaining entries have no matcher and exist so coverage,
 // ownership, and refusal decisions are explicit rather than omissions.
 var definitions = append(linkableDefinitions(), inventoryDefinitions...)
@@ -56,5 +56,6 @@ func linkableDefinitions() []Definition {
 		neteaseDefinition,
 		soundcloudDefinition,
 		mixcloudDefinition,
+		bilibiliDefinition,
 	}
 }

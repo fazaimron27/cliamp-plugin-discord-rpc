@@ -80,6 +80,27 @@ var refusedPaths = []struct {
 	{"mixcloud beta host is not on the allowlist", "https://beta.mixcloud.com/artist/show"},
 	{"mixcloud over http is refused", "http://www.mixcloud.com/artist/show"},
 	{"bandcamp has no provider entry", "https://artist.bandcamp.com/track/song"},
+	{"bilibili short link needs network resolution", "https://b23.tv/BV1ogUxz3Eoi"},
+	{"bilibili search is not a video", "https://search.bilibili.com/all?keyword=test"},
+	{"bilibili space host is not on the allowlist", "https://space.bilibili.com/12345/video/BV1ogUxz3Eoi"},
+	{"bilibili over http is refused", "http://www.bilibili.com/video/BV1ogUxz3Eoi"},
+	{"bilibili lookalike host", "https://www.bilibili.com.evil.example/video/BV1ogUxz3Eoi"},
+	{"bilibili with a credential in the authority", "https://user:secret@www.bilibili.com/video/BV1ogUxz3Eoi"},
+	{"bilibili with no video id", "https://www.bilibili.com/video/"},
+	{"bilibili with a legacy av id", "https://www.bilibili.com/video/av117818754337238"},
+	{"bilibili with a truncated BV id", "https://www.bilibili.com/video/BV1ogUxz3Eo"},
+	{"bilibili with a long BV id", "https://www.bilibili.com/video/BV1ogUxz3Eoix"},
+	{"bilibili with a zero in the BV id", "https://www.bilibili.com/video/BV1ogUxz3E0i"},
+	{"bilibili with an uppercase O in the BV id", "https://www.bilibili.com/video/BV1ogUxz3EOi"},
+	{"bilibili with an uppercase I in the BV id", "https://www.bilibili.com/video/BV1ogUxz3EIi"},
+	{"bilibili with a lowercase l in the BV id", "https://www.bilibili.com/video/BV1ogUxz3Eli"},
+	{"bilibili with an extra path segment", "https://www.bilibili.com/video/BV1ogUxz3Eoi/extra"},
+	{"bilibili festival path is not a video", "https://www.bilibili.com/festival/x?bvid=BV1ogUxz3Eoi"},
+	{"bilibili with a non-numeric part", "https://www.bilibili.com/video/BV1ogUxz3Eoi?p=abc"},
+	{"bilibili with a zero part", "https://www.bilibili.com/video/BV1ogUxz3Eoi?p=0"},
+	{"bilibili with a negative part", "https://www.bilibili.com/video/BV1ogUxz3Eoi?p=-1"},
+	{"bilibili with duplicate parts", "https://www.bilibili.com/video/BV1ogUxz3Eoi?p=1&p=2"},
+	{"bilibili with a malformed query", "https://www.bilibili.com/video/BV1ogUxz3Eoi?p=%zz"},
 	{"spotify album is not a track", "spotify:album:1DFixLWuPkv3KT3TnV35m3"},
 	{"spotify track with no id", "spotify:track:"},
 	{"spotify track with a path traversal", "spotify:track:../../../evil"},
@@ -217,6 +238,11 @@ func TestResolveAnswersLinkAndThumbnailTogether(t *testing.T) {
 	track := Resolve("spotify:track:4uLU6hMCjMI75M1A2tKUQC")
 	if !track.HasLink || track.HasThumbnail || track.Link.Provider != "Spotify" {
 		t.Errorf("track target = %+v, want only the provider page", track)
+	}
+
+	bilibili := Resolve("https://www.bilibili.com/video/BV1JpUpziE3v?p=2")
+	if !bilibili.HasLink || bilibili.HasThumbnail || bilibili.Link != (Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1JpUpziE3v?p=2"}) {
+		t.Errorf("bilibili target = %+v, want only the canonical video page", bilibili)
 	}
 
 	local := Resolve("/music/song.flac")
@@ -377,6 +403,76 @@ func TestFindRebuildsNeteaseURLs(t *testing.T) {
 			name: "an uppercase host is normalised",
 			path: "https://Music.163.COM/#/song?id=17241424",
 			want: Link{Provider: "NetEase", URL: "https://music.163.com/song?id=17241424"},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, ok := Find(testCase.path)
+			if !ok {
+				t.Fatalf("Find(%q) ok=false; want a link", testCase.path)
+			}
+			if got != testCase.want {
+				t.Fatalf("Find(%q) = %+v; want %+v", testCase.path, got, testCase.want)
+			}
+		})
+	}
+}
+
+// TestFindRebuildsBilibiliURLs covers Bilibili's instance of the rebuild
+// mechanism. The public video path is already in playback state, but only the
+// validated BV id and optional numeric part are republished on the canonical
+// host; host case and spelling, the "bv" prefix, the trailing slash, tracking
+// parameters, and the fragment are normalized or dropped by reconstruction.
+func TestFindRebuildsBilibiliURLs(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		want Link
+	}{
+		{
+			name: "canonical video page",
+			path: "https://www.bilibili.com/video/BV1ogUxz3Eoi",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1ogUxz3Eoi"},
+		},
+		{
+			name: "bare host is canonicalized",
+			path: "https://bilibili.com/video/BV1ogUxz3Eoi",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1ogUxz3Eoi"},
+		},
+		{
+			name: "mobile host is canonicalized",
+			path: "https://m.bilibili.com/video/BV1ogUxz3Eoi",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1ogUxz3Eoi"},
+		},
+		{
+			name: "uppercase host is normalized",
+			path: "https://WWW.BILIBILI.COM/video/BV1ogUxz3Eoi",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1ogUxz3Eoi"},
+		},
+		{
+			name: "trailing slash is dropped",
+			path: "https://www.bilibili.com/video/BV1ogUxz3Eoi/",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1ogUxz3Eoi"},
+		},
+		{
+			name: "lowercase prefix is canonicalized",
+			path: "https://www.bilibili.com/video/bv1ogUxz3Eoi",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1ogUxz3Eoi"},
+		},
+		{
+			name: "multipart part is preserved",
+			path: "https://www.bilibili.com/video/BV1JpUpziE3v?p=2",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1JpUpziE3v?p=2"},
+		},
+		{
+			name: "leading zero in the part is normalized",
+			path: "https://www.bilibili.com/video/BV1JpUpziE3v?p=02",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1JpUpziE3v?p=2"},
+		},
+		{
+			name: "tracking parameters and fragment are dropped",
+			path: "https://www.bilibili.com/video/BV1JpUpziE3v?vd_source=abc&p=2&t=3#reply",
+			want: Link{Provider: "Bilibili", URL: "https://www.bilibili.com/video/BV1JpUpziE3v?p=2"},
 		},
 	}
 	for _, testCase := range cases {
@@ -579,6 +675,7 @@ var linkablePaths = []struct {
 	{"netease song", "https://music.163.com/#/song?id=17241424"},
 	{"soundcloud page", "https://soundcloud.com/artist/song"},
 	{"mixcloud page", "https://www.mixcloud.com/artist/show"},
+	{"bilibili video", "https://www.bilibili.com/video/BV1ogUxz3Eoi?p=2"},
 }
 
 // TestEveryLinkableProviderHasAnArtistRoute drives the accept corpus and
