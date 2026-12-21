@@ -1,10 +1,11 @@
 {
-  "intro": "Publish playback to the cliamp-rpcd daemon for Discord Rich Presence.",
+  "intro": "Share what you're listening to on Discord, live from Cliamp.",
   "needs": [
-    "The cliamp-rpcd daemon",
+    "Cliamp v3.1.0 or newer with plugin local IPC support",
+    "A matching [plugins] allowed_ipc entry in Cliamp's config.toml",
     "The Discord desktop client, signed in"
   ],
-  "next": "Play a track, then run cliamp-rpcd --check.",
+  "next": "Play a track, then run cliamp plugins call discord-rpc check.",
   "fields": {
     "app_id": {
       "help": "Leave blank for the community Cliamp application."

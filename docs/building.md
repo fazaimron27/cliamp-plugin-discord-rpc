@@ -1,55 +1,43 @@
 # Building from source
 
-This is the developer path: it builds Cliamp, the daemon, and the WebAssembly
-plugin from checkouts instead of downloading a release archive. For a normal
-installation, the [README](../README.md) is shorter and needs no Go toolchain.
+This is the contributor path: it builds Cliamp and the WebAssembly plugin from
+checkouts instead of installing a release artifact. For normal use, follow the
+[README](../README.md); it needs no Go toolchain.
 
 ## Requirements
 
-- Git and Go 1.26.12 or newer to build Cliamp from a release tag.
+- Git.
 - Go 1.26 or newer to build the WebAssembly plugin.
-- Go 1.25 or newer to build the daemon.
-- Cliamp 3 on `PATH` for `plugins build`, `plugins check`, and
-  `plugins test`.
+- Go 1.26.12 or newer to build Cliamp.
+- **Cliamp v3.1.0 or newer** on `PATH` for `plugins build`, `plugins check`,
+  and `plugins test`. The manifest declares `ipc:<pattern>` permissions, so an
+  older Cliamp build rejects it at build and check time.
 
-## Build Cliamp from a release tag
+## Build Cliamp
 
-2.0 needs Cliamp 3: WebAssembly plugins, the retained plugin event pub/sub API,
-and IPC protocol 3 all arrived together. Build the newest v3 release tag rather
-than `main`, so the player you test against is a release.
+The plugin uses Cliamp's plugin local IPC support, available from
+Cliamp v3.1.0. Build that release tag (or a checkout carrying the same local
+IPC change) and put its binary on `PATH` as `cliamp`:
 
 ```sh
-git clone --branch v3.0.0 --single-branch https://github.com/bjarneo/cliamp.git cliamp-v3
+git clone --branch v3.1.0 --single-branch https://github.com/bjarneo/cliamp.git cliamp-v3
 cd cliamp-v3
 go build -o cliamp .
 install -Dm755 ./cliamp ~/.local/bin/cliamp
-cd ..
 ```
 
 Close any running Cliamp process before replacing its executable, then start it
-again after installing and trusting the plugin.
+again after installing and trusting the plugin. Confirm that your shell resolves
+that binary with `command -v cliamp` and `cliamp --version`.
 
-Confirm that your shell resolves the new binary with `command -v cliamp`. If it
-still finds an older `cliamp`, that binary is what the daemon will talk to, and
-`cliamp-rpcd --preflight` will say so.
+## Build and test the plugin
 
-## Build the daemon
-
-```sh
-git clone --branch v2.2.0 --single-branch \
-  https://github.com/fazaimron27/cliamp-plugin-discord-rpc.git
-cd cliamp-plugin-discord-rpc
-go test ./...
-go vet ./...
-go build -o cliamp-rpcd ./daemon/cmd/cliamp-rpcd
-```
-
-## Build the WebAssembly plugin
-
-The plugin source lives in `plugin/`. It is a separate Go module so its WASI
-build does not drag the daemon's dependencies into the guest.
+The WebAssembly source lives in `plugin/`. It is a separate Go module so its
+WASI build does not drag in tooling outside the guest. Run the checks from the
+repository root and the `plugin/` directory:
 
 ```sh
+test -z "$(gofmt -l plugin)"
 cd plugin
 go test ./...
 go vet ./...
@@ -57,22 +45,36 @@ cd ..
 cliamp plugins build plugin
 cliamp plugins check plugin/discord-rpc.wasm
 cliamp plugins test plugin/discord-rpc.wasm
-cp plugin/discord-rpc.wasm .
 ```
 
 `plugins build` compiles the guest and embeds `plugin.json` and `setup.json` in
-the custom sections Cliamp reads. The root `discord-rpc.wasm` is the artifact
-users install; the copy under `plugin/` is build output and is ignored by Git.
-Commit the root file with the source so `cliamp plugins install
-fazaimron27/cliamp-plugin-discord-rpc` can fetch it.
+the custom sections Cliamp reads. Use Cliamp v3.1.0 or newer for this step so
+`plugins check` and `plugins test` accept the manifest's `ipc:` patterns. The
+root `discord-rpc.wasm` is the artifact users install; the copy under
+`plugin/` is local build output and is ignored by Git.
 
-The artifact carries the same version as the daemon. When `plugin/plugin.json`
-or `plugin/snapshot.go` changes, rebuild and commit the root file in the same
-change; a daemon test reads the embedded manifest and fails when it drifts.
+Rebuild and commit the root `discord-rpc.wasm` whenever the plugin source,
+manifest, or release version changes, then verify it with `plugins check` and
+`plugins test`:
 
-## Install the source checkout
+```sh
+cliamp plugins build plugin
+cliamp plugins check plugin/discord-rpc.wasm
+cliamp plugins test plugin/discord-rpc.wasm
+cp plugin/discord-rpc.wasm .
+```
 
-Install the WebAssembly file through Cliamp, which prints the declared
+`plugin/wasm_artifact_test.go` reads the committed artifact's embedded
+`cliamp` custom section and fails when its ID, version, ABI, events, or
+permissions drift from `plugin/plugin.json`. The guest tests also derive the
+expected permission list from the Discord endpoint table in
+`plugin/internal/discord`, so adding an endpoint requires updating both the
+client paths and `plugin/plugin.json` in the same change. Version pins and the
+release contract are in [Releasing](releasing.md).
+
+## Install a source build
+
+Install the built WebAssembly file through Cliamp, which prints the declared
 permissions and asks for approval:
 
 ```sh
@@ -80,97 +82,37 @@ install -Dm644 ./discord-rpc.wasm ~/.config/cliamp/plugins/discord-rpc.wasm
 cliamp plugins trust discord-rpc
 ```
 
-Then install the daemon half:
+Add the matching `[plugins] allowed_ipc` entry in
+`~/.config/cliamp/config.toml` and fully restart Cliamp. The platform table and
+nested-layout examples are in the README's
+[Install the plugin](../README.md#install-the-plugin) section; `cliamp plugins
+reload` does not reload `allowed_ipc`.
 
-```sh
-install -Dm755 ./cliamp-rpcd ~/.local/bin/cliamp-rpcd
-install -Dm644 ./cliamp-rpcd.service ~/.config/systemd/user/cliamp-rpcd.service
-systemctl --user daemon-reload
-```
+After rebuilding or editing the plugin, approve its new bytes with
+`cliamp plugins trust discord-rpc`, then run
+`cliamp plugins reload discord-rpc` to replace the code in a running player.
+To remove a source deployment, run `cliamp plugins remove discord-rpc`.
 
-Restart Cliamp after installing the plugin. When you rebuild or edit the plugin
-later, approve its new hash again with `cliamp plugins trust discord-rpc`, then
-run `cliamp plugins reload discord-rpc` to replace the code in a running player.
+## Tests and layout
 
-To remove a source deployment, run the repository's uninstaller from the same
-checkout or specify the matching custom directories:
+`plugin/` is its own Go module, so run the test and vet commands from that
+directory. The suite covers playback state and precedence, diagnostics,
+manifest and permission generation, artwork tiers and catalogs, Discord client
+framing and lifecycle, the incremental engine, path-to-link allowlists,
+release-pin and artifact guards, and workflow runner pins.
 
-```sh
-./uninstall.sh
-```
-
-## Tests
-
-`go test ./...` runs the daemon suite. Three things about it are worth knowing
-before you trust a green run:
-
-- The WebAssembly plugin is a separate module, so the daemon's `./...` does not
-  reach it. Run its snapshot, diagnostics, and manifest tests directly:
-
-  ```sh
-  cd plugin
-  go test ./...
-  go vet ./...
-  ```
-
-- The installer has its own harness. It builds the daemon into a staging
-  directory, replaces `cliamp` and `systemctl` with recording stubs, and asserts
-  the flags and the preflight gate without a player or a service manager:
-
-  ```sh
-  sh test/install_test.sh
-  ```
-
-- The tests are laid out by one rule, and which package a test is written as is
-  the whole of it: every test sits beside the package it tests, and the external
-  test package reaches only the exported surface.
-  [Architecture](architecture.md#testing) states the rule.
-
-CI runs the same things you would: `test -z "$(gofmt -l .)"`,
-`shellcheck -s sh install.sh uninstall.sh test/install_test.sh
-test/build_windows_archive.sh test/build_darwin_archive.sh test/archive_test.sh`,
-`go vet ./...`, `go build ./daemon/cmd/cliamp-rpcd`, `go test -race ./...`, the
-plugin module's tests and a `GOOS=wasip1` build, and the installer harness. The
-release workflow adds smoke steps that install from the packed archives into a
-temporary prefix and run `--version`, so a broken archive fails before publish.
-
-## Release pins
-
-The release version is written into more than one file — `version.Number` in
-`daemon/internal/version`, the WebAssembly plugin's `pluginVersion` and
-`plugin.json`, `install.sh` twice, `install.ps1` twice, the README, the Windows
-and macOS install pages, this document, and the release workflow.
-`daemon/internal/version/release_test.go` reads them and fails when one
-disagrees with `version.Number`, because a stale pin in `install.sh` ships an
-archive whose bundled installer downloads the previous daemon. It scans the
-four documentation files by name, so a version pinned in a *new* file needs
-adding to that list, or it is a pin nothing checks. The migration guide is the
-deliberate exception: it names the old and new releases it moves between, so it
-is kept current by review instead. There is no Lua pin to move any more.
-
-The committed `discord-rpc.wasm` carries the same manifest. A daemon test reads
-its embedded `cliamp` custom section and fails when the artifact's ID, version,
-events, or permissions drift from the source. Rebuild and recopy the artifact
-whenever `plugin/plugin.json` changes, and at the tag: `cliamp plugins install`
-fetches the wasm from `raw.githubusercontent.com` at that tag, so the committed
-file is what users download.
-
-Which number moves for which change, and how a release is cut, is the
-[release contract](releasing.md). This section only says where the number is
-written.
+Tests are laid out by one rule: every test sits beside the package it tests,
+and external test packages reach only the exported surface.
+[Architecture](architecture.md#testing) states the rule. CI runs formatting,
+the plugin tests and vet, and a `GOOS=wasip1` guest build; testing the plugin
+end-to-end additionally needs Cliamp v3.1.0 or newer and a mock Discord socket
+or a running Discord client.
 
 ## Comment convention
 
-Comments are written in one voice across the repository, and that voice is
-written down in the [comment convention](comments.md): every file opens with a
-comment saying what it is for, nothing is commented inside a function body, and
-the reasoning those bodies carried lives either in the doc comment of the
-declaration it explains or in the header of the file it governs. The document
-also lists the exemptions the tree itself proves are needed, and the parts
-deliberately left to review because no syntax tree can judge them. A guard test
-in `daemon/internal/style` enforces the mechanical ones, so it runs with the
-rest of the suite and a breach cannot land unnoticed.
-
-Both documents exist for the same reason as the release pins above: a rule
-nothing reads is a rule that drifts, and a comment convention with no guard is
-a preference.
+Comments use one voice across `plugin/`, documented in the
+[comment convention](comments.md). Every file opens with a purpose comment
+after its `package` clause, nothing is commented inside a function body, and
+reasoning lives in the declaration's doc comment or the file header. The
+convention is kept by review; no automated syntax-tree check runs over
+`plugin/`.

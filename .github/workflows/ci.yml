@@ -1,11 +1,10 @@
-# The gate every change passes: it runs the Go suite, tests and builds the
-# WebAssembly plugin, lints the shell scripts, builds the daemon, and installs
-# the Windows release archive on a Windows runner. A failure here is what blocks
-# a pull request, since the validate job's name is the required status check on
-# main.
+# The gate every change passes: it checks formatting, runs the WebAssembly
+# plugin module's tests and vet, and compiles the WASI guest. A failure here is
+# what blocks a pull request, since the validate job's name is the required
+# status check on main.
 #
 # The comments below are attached to the steps they explain, which is where a
-# reader looks for them; the width bound and the sentence rules still apply.
+# reader looks for them.
 name: CI
 
 on:
@@ -22,7 +21,7 @@ jobs:
     name: Test, vet, and build
     # Pinned to a dated image: ubuntu-latest moved to Ubuntu 26.04 from
     # 2026-10-19, so the floating label would change this job's OS without a
-    # commit here. See daemon/internal/version/workflows_test.go.
+    # commit here. See plugin/workflows_test.go.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -32,16 +31,16 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version-file: plugin/go.mod
           cache: false
 
       - name: Check formatting
-        run: test -z "$(gofmt -l .)"
+        run: test -z "$(gofmt -l plugin)"
 
       - name: Test WebAssembly plugin logic
-        # The plugin module follows Cliamp's scaffold and declares Go 1.26,
-        # while the root module declares 1.25. setup-go pins the local
-        # toolchain, so this module needs permission to fetch its own.
+        # The plugin module follows Cliamp's scaffold and declares Go 1.26, so
+        # setup-go pins the local toolchain and this step permits it to fetch
+        # its own.
         env:
           GOTOOLCHAIN: auto
         run: |
@@ -57,190 +56,3 @@ jobs:
           GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build \
             -buildmode=c-shared -buildvcs=false -trimpath -ldflags="-s -w" \
             -o /tmp/discord-rpc.wasm .
-
-      - name: Install lint tooling
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential shellcheck zip
-
-      - name: Check shell scripts
-        run: |
-          shellcheck -s sh install.sh uninstall.sh test/install_test.sh \
-            test/build_windows_archive.sh test/build_darwin_archive.sh \
-            test/archive_test.sh
-
-      - name: Run tests
-        run: go test -race ./...
-
-      - name: Run vet
-        run: go vet ./...
-
-      - name: Build daemon
-        run: go build ./daemon/cmd/cliamp-rpcd
-
-      - name: Cross-build for Windows
-        # The named-pipe transport and the Win32 process lookup are build-tagged,
-        # so every package has to keep compiling for Windows even when the Linux
-        # job is the one that runs the shell-driven tests.
-        env:
-          GOOS: windows
-          GOARCH: amd64
-        run: |
-          go build -o /tmp/cliamp-rpcd-windows.exe ./daemon/cmd/cliamp-rpcd
-          go vet ./...
-
-      - name: Cross-build for macOS
-        # Same guard for macOS: compile and vet prove the build tags cover the
-        # platform. The macOS job runs the runtime tests and service seam.
-        env:
-          GOOS: darwin
-          GOARCH: arm64
-        run: |
-          go build -o /tmp/cliamp-rpcd-darwin ./daemon/cmd/cliamp-rpcd
-          go vet ./...
-
-      - name: Test the installer
-        # Stubs cliamp and systemctl, so this exercises the flags and the
-        # preflight gate without a player or a service manager on the runner.
-        run: sh test/install_test.sh
-
-      - name: Build the Windows release archive
-        # The Windows archive job installs from this file, and the release
-        # workflow publishes it, so the packaging and the installer's
-        # beside-the-archive branch are tested before a tag exists.
-        run: |
-          version=$(grep -oP '(?<=^const Number = ")[^"]+' daemon/internal/version/version.go)
-          sh test/build_windows_archive.sh "v${version}" /tmp/windows-archive
-
-      - name: Upload the Windows release archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: windows-archive
-          path: /tmp/windows-archive/*.zip
-          if-no-files-found: error
-
-  windows:
-    name: Windows runtime
-    # The named-pipe transport and the Win32 process lookup only exist on
-    # Windows, so this is the job that runs them. The daemon's shell-driven
-    # update tests stay on Linux; this job covers the platform surface plus
-    # every package that compiles on Windows.
-    #
-    # Pinned like the Linux image: windows-latest changes its OS and toolchain
-    # under the workflow without a commit here.
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
-
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Test the Windows runtime
-        # TMP is shortened because Windows AF_UNIX paths are capped near 107
-        # bytes and the default runner temp directory is longer than that once
-        # a test name is appended.
-        shell: pwsh
-        run: |
-          $env:TMP = Join-Path $env:RUNNER_TEMP 't'
-          $env:TEMP = $env:TMP
-          New-Item -ItemType Directory -Force -Path $env:TMP | Out-Null
-          go test ./daemon/internal/platform/... ./daemon/internal/config/... ./daemon/internal/cliamp/... ./daemon/internal/discord/...
-
-      - name: Test the Windows service seam
-        run: go test ./daemon/internal/daemon -run TestServiceRestart
-
-      - name: Test the Windows installer
-        # Registers the real logon task and removes it again, with a stub
-        # Cliamp on PATH, so this exercises the flags, the preflight gate, and
-        # the task commands without a player or a release download.
-        shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./test/install_test.ps1
-
-      - name: Vet every package for Windows
-        run: go vet ./...
-
-      - name: Build the daemon
-        run: go build -o "$env:RUNNER_TEMP\cliamp-rpcd.exe" ./daemon/cmd/cliamp-rpcd
-
-  macos:
-    name: macOS runtime
-    # The xucred peer check and the sysctl process lookup only exist on macOS,
-    # so this is the job that runs them. The runtime packages are tested here,
-    # and vet and the build cover every package, so the build-tagged files keep
-    # compiling on Darwin even where the tests stay on Linux.
-    #
-    # Pinned like the other images: macos-latest follows Apple's newest major
-    # release, which would change this job's OS without a commit here.
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
-
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Run tests
-        # TMPDIR is shortened to /tmp/t because macOS AF_UNIX paths are capped
-        # near 104 bytes, and a long test name under a normal temp directory
-        # exceeds that. The daemon package's update tests assert systemd
-        # commands, so only its service seam is run here; the rest stays on
-        # Linux.
-        run: |
-          export TMPDIR=/tmp/t
-          mkdir -p "$TMPDIR"
-          packages=$(go list ./... | grep -v '/daemon/internal/daemon$')
-          go test $packages
-
-      - name: Test the macOS service seam
-        run: go test ./daemon/internal/daemon -run TestServiceRestart
-
-      - name: Vet every package for macOS
-        run: go vet ./...
-
-      - name: Build the daemon
-        run: go build -o "$RUNNER_TEMP/cliamp-rpcd" ./daemon/cmd/cliamp-rpcd
-
-      - name: Install from the macOS release archive
-        # Built by the same script the release job uses, then installed with a
-        # stub launchctl, so a broken tarball or installer fails on a macOS
-        # runner before a tag exists.
-        run: |
-          set -eu
-          version=$(grep -oE '^const Number = "[0-9.]+"' daemon/internal/version/version.go | cut -d'"' -f2)
-          archive=$(sh test/build_darwin_archive.sh "v${version}" arm64 "$RUNNER_TEMP/dist")
-          sh test/archive_test.sh "$archive" "v${version}"
-
-  windows-archive:
-    name: Windows archive
-    needs: validate
-    # Installs the exact zip the release workflow publishes, built by the same
-    # script, so the beside-the-archive path is tested before a tag exists.
-    runs-on: windows-2025
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
-
-      - name: Download the Windows release archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: windows-archive
-          path: dist
-
-      - name: Install from the archive
-        shell: pwsh
-        run: |
-          $archives = @(Get-ChildItem -LiteralPath dist -Filter '*_windows_amd64.zip')
-          if ($archives.Count -ne 1) {
-            throw "the artifact has $($archives.Count) Windows zips, want one"
-          }
-          pwsh -NoProfile -ExecutionPolicy Bypass -File ./test/archive_test.ps1 -Archive $archives[0].FullName

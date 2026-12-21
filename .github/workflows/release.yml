@@ -1,19 +1,10 @@
-# Publishes a release: it checks the pushed tag against the version the daemon
-# reports, builds the daemon for the platforms the release supports, and uploads
-# the archives, their checksums, and the attestation the installers verify
-# before they install anything.
-#
-# The Windows archive is built by test/build_windows_archive.sh, the same script
-# CI uses for its pre-tag archive test, and installed on a Windows runner before
-# this workflow publishes. A zip that is shaped differently from the one CI
-# exercised, or one the installer cannot use, fails the release here.
+# Publishes a release: it checks the pushed tag against the plugin version,
+# verifies the migration guide exists, runs the WebAssembly plugin's tests and
+# vet, compiles the WASI guest, and publishes the committed wasm artifact with
+# generated notes. The tag pattern is the only place a release starts.
 #
 # The comments below are attached to the steps they explain, which is where a
-# reader looks for them; the width bound and the sentence rules still apply.
-#
-# The tag pattern is the only place a release starts and, apart from the version
-# constant the build job compares against, the only thing that connects a pushed
-# tag to what the archives contain.
+# reader looks for them.
 name: Release
 
 on:
@@ -29,14 +20,9 @@ jobs:
     name: Validate and build
     # Pinned to a dated image: ubuntu-latest moved to Ubuntu 26.04 from
     # 2026-10-19, so the floating label would change this job's OS without a
-    # commit here. The build sets CGO_ENABLED=0, so the image the binary is
-    # built on cannot raise the glibc floor of the released archive.
+    # commit here.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
@@ -44,187 +30,75 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The tag names the archives and the release, while version.Number is what
-      # the daemon reports. Nothing else connects the two, so a tag pushed
-      # against a stale constant would publish archives named for the new tag
-      # containing a binary that still answers with the old one. The versions
-      # are described rather than written out on purpose: the pair named here
-      # when this comment was added went stale on the very next release.
-      - name: Verify tag matches the version constant
+      # The tag names the release, while pluginVersion is what the wasm reports.
+      # Nothing else connects the two, so a tag pushed against a stale constant
+      # would publish a release named for the new tag carrying an artifact that
+      # still answers with the old version. Each major also has to ship its
+      # migration guide before the tag can publish. The versions are described
+      # rather than written out on purpose: a literal here would go stale on the
+      # next release.
+      - name: Verify tag matches the plugin version and migration guide
         run: |
           set -euo pipefail
-          declared=$(grep -oP '(?<=^const Number = ")[^"]+' daemon/internal/version/version.go)
-          if [ "${GITHUB_REF_NAME}" != "v${declared}" ]; then
-            printf 'tag %s does not match version.Number %s\n' "${GITHUB_REF_NAME}" "${declared}" >&2
+          declared=$(grep -oP '(?<=^const pluginVersion = ")[^"]+' plugin/version.go)
+          if [ "v${declared}" != "${GITHUB_REF_NAME}" ]; then
+            printf 'tag %s does not match pluginVersion %s\n' "${GITHUB_REF_NAME}" "${declared}" >&2
+            exit 1
+          fi
+          major=${declared%%.*}
+          if [ ! -f "docs/migrating-to-${major}.0.md" ]; then
+            printf 'missing migration guide: docs/migrating-to-%s.0.md\n' "${major}" >&2
             exit 1
           fi
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
+          go-version-file: plugin/go.mod
           cache: false
 
       - name: Check formatting
-        run: test -z "$(gofmt -l .)"
+        run: test -z "$(gofmt -l plugin)"
 
-      - name: Check shell scripts
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes shellcheck zip
-          shellcheck -s sh install.sh uninstall.sh test/install_test.sh \
-            test/build_windows_archive.sh test/build_darwin_archive.sh \
-            test/archive_test.sh
-
-      - name: Run tests
-        run: go test -race ./...
-
-      - name: Run vet
-        run: go vet ./...
-
-      - name: Build release archives
+      - name: Test WebAssembly plugin logic
         env:
-          CGO_ENABLED: "0"
+          GOTOOLCHAIN: auto
+        run: |
+          cd plugin
+          go test ./...
+          go vet ./...
+
+      - name: Build WebAssembly plugin
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          cd plugin
+          GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build \
+            -buildmode=c-shared -buildvcs=false -trimpath -ldflags="-s -w" \
+            -o /tmp/discord-rpc.wasm .
+
+      # The committed root file is what Cliamp fetches from the tag, and the
+      # plugin test suite has already checked its embedded manifest against the
+      # source. Stage that exact file so the release page carries the same bytes.
+      - name: Stage the committed plugin artifact
         run: |
           set -euo pipefail
           mkdir -p dist
-          for arch in amd64 arm64; do
-            package="cliamp-plugin-discord-rpc_${GITHUB_REF_NAME}_linux_${arch}"
-            stage="dist/${package}"
-            mkdir -p "${stage}"
-            GOOS=linux GOARCH="${arch}" go build \
-              -trimpath \
-              -ldflags="-s -w" \
-              -o "${stage}/cliamp-rpcd" \
-              ./daemon/cmd/cliamp-rpcd
-            cp discord-rpc.wasm cliamp-rpcd.service install.sh uninstall.sh README.md "${stage}/"
-            chmod 755 "${stage}/install.sh" "${stage}/uninstall.sh"
-            tar \
-              --sort=name \
-              --mtime='UTC 1970-01-01' \
-              --owner=0 \
-              --group=0 \
-              --numeric-owner \
-              -czf "dist/${package}.tar.gz" \
-              -C dist "${package}"
-            rm -rf "${stage}"
-          done
-          sh test/build_windows_archive.sh "${GITHUB_REF_NAME}" dist
-          for arch in amd64 arm64; do
-            sh test/build_darwin_archive.sh "${GITHUB_REF_NAME}" "${arch}" dist
-          done
-          cd dist
-          sha256sum ./*.tar.gz ./*.zip > checksums.txt
-
-      # The archive is what a user runs, and the installer inside it is the file
-      # most likely to be broken in a way the build step cannot see: a shell error
-      # only shows when the script runs, and the staging directory is not the
-      # tarball. Extract the amd64 archive, install from it into a temporary
-      # prefix through a stub systemctl, and run the installed binary, so a
-      # broken archive fails before publish.
-      #
-      # arm64 is built but not run here: this job is amd64. The stub keeps the
-      # runner's missing user manager from turning a smoke test into a failure
-      # about the environment.
-      - name: Smoke-test the release archive
-        run: |
-          set -euo pipefail
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          package="cliamp-plugin-discord-rpc_${GITHUB_REF_NAME}_linux_amd64"
-          tar -xzf "dist/${package}.tar.gz" -C "$tmp"
-          mkdir -p "$tmp/bin" "$tmp/home"
-          cat >"$tmp/bin/systemctl" <<'STUB'
-          #!/bin/sh
-          exit 0
-          STUB
-          chmod +x "$tmp/bin/systemctl"
-          HOME="$tmp/home" PATH="$tmp/bin:$PATH" \
-            sh "$tmp/${package}/install.sh" \
-              --version "${GITHUB_REF_NAME}" \
-              --bin-dir "$tmp/prefix/bin" \
-              --service-dir "$tmp/prefix/systemd"
-          installed=$("$tmp/prefix/bin/cliamp-rpcd" --version)
-          if [ "v${installed}" != "${GITHUB_REF_NAME}" ]; then
-            printf 'installed binary reports %s, want %s\n' "${installed}" "${GITHUB_REF_NAME}" >&2
-            exit 1
-          fi
+          cp discord-rpc.wasm dist/discord-rpc.wasm
+          sha256sum dist/discord-rpc.wasm > dist/discord-rpc.wasm.sha256
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-assets
           path: |
-            dist/*.tar.gz
-            dist/*.zip
-            dist/checksums.txt
+            dist/discord-rpc.wasm
+            dist/discord-rpc.wasm.sha256
           if-no-files-found: error
-
-      - name: Attest release archives
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
-        with:
-          subject-path: |
-            dist/*.tar.gz
-            dist/*.zip
-
-  windows-smoke:
-    name: Smoke-test the Windows archive
-    needs: release
-    # The zip is built on Linux and installed on Windows, which is the path a
-    # user takes. Publish waits for this job.
-    runs-on: windows-2025
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: release-assets
-          path: dist
-
-      - name: Install from the Windows archive
-        shell: pwsh
-        run: |
-          $archives = @(Get-ChildItem -LiteralPath dist -Filter '*_windows_amd64.zip')
-          if ($archives.Count -ne 1) {
-            throw "the release has $($archives.Count) Windows zips, want one"
-          }
-          pwsh -NoProfile -ExecutionPolicy Bypass -File ./test/archive_test.ps1 `
-            -Archive $archives[0].FullName -Version "${env:GITHUB_REF_NAME}"
-
-  macos-smoke:
-    name: Smoke-test the macOS archive
-    needs: release
-    # macos-15 is Apple Silicon, which is the architecture the arm64 tarball is
-    # built for. The tarball is built on Linux like the rest of the release and
-    # installed here, which is the path a user takes. Publish waits for this job.
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: release-assets
-          path: dist
-
-      - name: Install from the macOS archive
-        run: |
-          set -eu
-          archives=$(printf '%s\n' dist/*_darwin_arm64.tar.gz)
-          if [ "$(printf '%s\n' "$archives" | wc -l)" -ne 1 ]; then
-            printf 'the release has more than one macOS tarball\n' >&2
-            exit 1
-          fi
-          sh test/archive_test.sh "$archives" "${GITHUB_REF_NAME}"
 
   publish:
     name: Publish release
-    needs: [release, windows-smoke, macos-smoke]
+    needs: release
     # Pinned for the same reason as the build job above.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -243,9 +117,8 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
-            dist/*.tar.gz \
-            dist/*.zip \
-            dist/checksums.txt \
+            dist/discord-rpc.wasm \
+            dist/discord-rpc.wasm.sha256 \
             --generate-notes \
             --title "${GITHUB_REF_NAME}" \
             --verify-tag
