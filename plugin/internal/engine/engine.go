@@ -37,6 +37,8 @@ type Config struct {
 	LastFMAPIKey  string
 	LargeImage    string
 	LargeText     string
+	CTALabel      string
+	CTAURL        string
 }
 
 // Host is the host surface the engine uses: raw Discord IPC bytes, HTTP
@@ -66,6 +68,7 @@ type Callbacks struct {
 // Engine is the incremental presence state machine.
 type Engine struct {
 	cfg       Config
+	cta       presence.Button
 	refresh   time.Duration
 	host      Host
 	resolver  artwork.Resolver
@@ -114,8 +117,13 @@ func New(cfg Config, host Host, callbacks Callbacks, now func() time.Time) *Engi
 		now = time.Now
 	}
 	refresh := defaultRefresh
+	cta, err := presence.NewCTA(cfg.CTALabel, cfg.CTAURL)
+	if err != nil {
+		host.Log("warn", "discord-rpc: custom CTA ignored: "+err.Error())
+	}
 	e := &Engine{
 		cfg:            cfg,
+		cta:            cta,
 		refresh:        refresh,
 		host:           host,
 		callbacks:      callbacks,
@@ -318,7 +326,7 @@ func (e *Engine) currentDesired(now time.Time) (string, *presence.Activity) {
 	key := republishKey(e.state, e.artworkInfo, links)
 	activity := presence.Build(
 		e.state,
-		presence.Options{LargeImage: e.cfg.LargeImage, LargeText: e.cfg.LargeText},
+		presence.Options{LargeImage: e.cfg.LargeImage, LargeText: e.cfg.LargeText, CTA: e.cta},
 		e.artworkInfo.Image,
 		links,
 		now,

@@ -112,6 +112,8 @@ func loadEngineConfig() engine.Config {
 		LastFMAPIKey:  strings.TrimSpace(raw["lastfm_api_key"]),
 		LargeImage:    strings.TrimSpace(raw["large_image"]),
 		LargeText:     strings.TrimSpace(raw["large_text"]),
+		CTALabel:      strings.TrimSpace(raw["cta_label"]),
+		CTAURL:        strings.TrimSpace(raw["cta_url"]),
 	}
 	if cfg.ApplicationID == "" {
 		cfg.ApplicationID = defaultApplicationID

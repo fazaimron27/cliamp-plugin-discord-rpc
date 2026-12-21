@@ -533,12 +533,110 @@ func TestEngineArtworkLookupRepublishesWithImageAndLinks(t *testing.T) {
 	for _, wanted := range []string{
 		"https://i.scdn.co/image/art",
 		"https://www.last.fm/music/Artist/_/Track",
-		"Open in Last.fm",
+		"Run Cliamp in your terminal",
 	} {
 		if !strings.Contains(updated, wanted) {
 			t.Fatalf("updated SET_ACTIVITY missing %q: %s", wanted, updated)
 		}
 	}
+	if strings.Contains(updated, "Open in Last.fm") {
+		t.Fatalf("updated SET_ACTIVITY kept the dynamic track button: %s", updated)
+	}
+}
+
+// A valid configured CTA is published ahead of the fixed app button and is the
+// only destination button on the card; the provider link still stays on the
+// title and artwork.
+func TestEnginePublishesConfiguredCTA(t *testing.T) {
+	host := newFakeHost()
+	now := time.Unix(1000, 0)
+	var results []PublishResult
+	engine := newTestEngine(host, Config{
+		CTALabel: "  Listen  ",
+		CTAURL:   "  https://example.test/listen  ",
+	}, &now, &results)
+	engine.UpdateState(coveredState(), false, now)
+	tickUntilPublishes(t, engine, host, &now, &results, 1)
+
+	if len(host.sets) != 1 {
+		t.Fatalf("SET_ACTIVITY frames = %d, want 1", len(host.sets))
+	}
+	buttons := activityButtons(t, host.sets[0])
+	if len(buttons) != 2 {
+		t.Fatalf("buttons = %+v; want the custom CTA and the app button", buttons)
+	}
+	if buttons[0].Label != "Listen" || buttons[0].URL != "https://example.test/listen" {
+		t.Errorf("first button = %+v; want the trimmed configured CTA", buttons[0])
+	}
+	if buttons[1].Label != "Run Cliamp in your terminal" || buttons[1].URL != "https://www.cliamp.stream/" {
+		t.Errorf("second button = %+v; want the fixed app button", buttons[1])
+	}
+	if !strings.Contains(host.sets[0], "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC") {
+		t.Errorf("SET_ACTIVITY dropped the provider track link: %s", host.sets[0])
+	}
+	if host.logCount("custom CTA") != 0 {
+		t.Fatalf("valid CTA logged a warning: %v", host.logs)
+	}
+}
+
+// An incomplete or invalid CTA configuration is reported once when the engine
+// starts and omitted from the card, so a configured button can never make
+// Discord reject the whole activity.
+func TestEngineIgnoresInvalidCTAAndLogsWarning(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  Config
+	}{
+		{"missing URL", Config{CTALabel: "Listen"}},
+		{"missing label", Config{CTAURL: "https://example.test/listen"}},
+		{"non-HTTPS URL", Config{CTALabel: "Listen", CTAURL: "http://example.test/listen"}},
+		{"URL with credentials", Config{CTALabel: "Listen", CTAURL: "https://user:secret@example.test/listen"}},
+		{"overlong label", Config{CTALabel: strings.Repeat("a", 33), CTAURL: "https://example.test/listen"}},
+		{"overlong URL", Config{CTALabel: "Listen", CTAURL: "https://example.test/" + strings.Repeat("a", 512)}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			host := newFakeHost()
+			now := time.Unix(1000, 0)
+			var results []PublishResult
+			engine := newTestEngine(host, testCase.cfg, &now, &results)
+			if host.logCount("custom CTA") != 1 {
+				t.Fatalf("CTA warning logs = %v, want one", host.logs)
+			}
+			engine.UpdateState(coveredState(), false, now)
+			tickUntilPublishes(t, engine, host, &now, &results, 1)
+			if len(host.sets) != 1 {
+				t.Fatalf("SET_ACTIVITY frames = %d, want 1", len(host.sets))
+			}
+			buttons := activityButtons(t, host.sets[0])
+			if len(buttons) != 1 || buttons[0].Label != "Run Cliamp in your terminal" || buttons[0].URL != "https://www.cliamp.stream/" {
+				t.Fatalf("buttons = %+v; want only the app button", buttons)
+			}
+		})
+	}
+}
+
+// activityButtons extracts the Discord activity buttons from one SET_ACTIVITY
+// request payload.
+func activityButtons(t *testing.T, payload string) []struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+} {
+	t.Helper()
+	var request struct {
+		Args struct {
+			Activity struct {
+				Buttons []struct {
+					Label string `json:"label"`
+					URL   string `json:"url"`
+				} `json:"buttons"`
+			} `json:"activity"`
+		} `json:"args"`
+	}
+	if err := json.Unmarshal([]byte(payload), &request); err != nil {
+		t.Fatalf("decode SET_ACTIVITY %q: %v", payload, err)
+	}
+	return request.Args.Activity.Buttons
 }
 
 func TestEngineUnsupportedHostStopsAndLogsRequirement(t *testing.T) {

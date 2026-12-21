@@ -17,7 +17,7 @@ import (
 
 // A playing snapshot with album art produces a listening activity: the artist
 // as state, the artwork as the large image, the timeline anchored on StartedAt,
-// and the track and app buttons.
+// and the app button when no custom CTA is configured.
 func TestPresenceBuildsPlayingActivity(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Album: "Album", Duration: 240, Position: 30, StartedAt: 970}
 	activity := presence.Build(state, presence.Options{LargeImage: "cliamp"}, "https://img/cover.jpg", presence.Links{}, time.Unix(2000, 0))
@@ -30,41 +30,49 @@ func TestPresenceBuildsPlayingActivity(t *testing.T) {
 	if activity.Timestamps == nil || activity.Timestamps.Start != 970 || activity.Timestamps.End != 1210 {
 		t.Fatalf("timestamps = %+v", activity.Timestamps)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" || activity.Buttons[1].Label != "Run Cliamp in your terminal" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
+	if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" || activity.Buttons[0].URL != "https://www.cliamp.stream/" {
 		t.Fatalf("buttons = %+v", activity.Buttons)
 	}
 }
 
-// An artist or title that needs escaping is URL-encoded into the MusicBrainz
-// search link rather than pasted raw.
-func TestPresenceTrackButtonEncodesSearchQuery(t *testing.T) {
-	state := playback.State{Status: "playing", Title: "Back in Black", Artist: "AC/DC", Duration: 255}
-	activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
-	if len(activity.Buttons) == 0 {
-		t.Fatalf("buttons = %+v", activity.Buttons)
+// A valid configured CTA occupies the first button slot for every track, ahead
+// of the fixed app button. Its fields are trimmed, and Discord's two-button
+// limit caps the pair.
+func TestPresenceBuildsConfiguredCTA(t *testing.T) {
+	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Duration: 240}
+	options := presence.Options{CTA: presence.Button{Label: "  Listen  ", URL: "  https://example.test/listen  "}}
+	activity := presence.Build(state, options, "", presence.Links{}, time.Unix(2000, 0))
+	if len(activity.Buttons) != 2 {
+		t.Fatalf("buttons = %+v; want the custom button and the app button", activity.Buttons)
 	}
-	if activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=AC%2FDC+Back+in+Black&type=recording" {
-		t.Fatalf("track url = %q", activity.Buttons[0].URL)
+	if activity.Buttons[0].Label != "Listen" || activity.Buttons[0].URL != "https://example.test/listen" {
+		t.Errorf("first button = %+v; want the trimmed custom CTA", activity.Buttons[0])
+	}
+	if activity.Buttons[1].Label != "Run Cliamp in your terminal" || activity.Buttons[1].URL != "https://www.cliamp.stream/" {
+		t.Errorf("second button = %+v; want the fixed app button", activity.Buttons[1])
 	}
 }
 
-// An absent or blank artist and an absent title each leave no search to build,
-// so the card carries only the app button. A stream is no longer in this list:
-// whatever is playing has a name, and a name is enough for the search tier.
-func TestPresenceOmitsTrackButtonWhenNotLinkable(t *testing.T) {
+// A configured CTA that is incomplete, malformed, or over a Discord limit is
+// omitted rather than risking rejection of the whole activity, leaving the app
+// button alone.
+func TestPresenceOmitsInvalidConfiguredCTA(t *testing.T) {
 	cases := []struct {
-		name  string
-		state playback.State
+		name string
+		cta  presence.Button
 	}{
-		{"empty artist", playback.State{Status: "playing", Title: "Track"}},
-		{"blank artist", playback.State{Status: "playing", Title: "Track", Artist: "   "}},
-		{"empty title", playback.State{Status: "playing", Artist: "Artist"}},
+		{"missing URL", presence.Button{Label: "Listen"}},
+		{"missing label", presence.Button{URL: "https://example.test/listen"}},
+		{"non-HTTPS URL", presence.Button{Label: "Listen", URL: "http://example.test/listen"}},
+		{"URL with credentials", presence.Button{Label: "Listen", URL: "https://user:secret@example.test/listen"}},
+		{"overlong label", presence.Button{Label: strings.Repeat("a", 33), URL: "https://example.test/listen"}},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			activity := presence.Build(testCase.state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+			state := playback.State{Status: "playing", Title: "Track", Artist: "Artist"}
+			activity := presence.Build(state, presence.Options{CTA: testCase.cta}, "", presence.Links{}, time.Unix(1000, 0))
 			if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" || activity.Buttons[0].URL != "https://www.cliamp.stream/" {
-				t.Fatalf("buttons = %+v", activity.Buttons)
+				t.Fatalf("buttons = %+v; want only the app button", activity.Buttons)
 			}
 		})
 	}
@@ -311,23 +319,25 @@ func TestPresenceKeepsFieldsAtDiscordsMinimum(t *testing.T) {
 	}
 }
 
-// The marshalled payload carries the public track metadata and both button
-// labels, and never the local path or the plugin's own links.
+// The marshalled payload carries the public track metadata and the fixed app
+// button, and never the local path, a dynamic destination button, or the
+// plugin's own links.
 func TestPresencePayloadContainsOnlyPublicTrackMetadata(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist"}
 	data, err := json.Marshal(presence.Build(state, presence.Options{}, "", presence.Links{}, time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Run Cliamp in your terminal") || !strings.Contains(string(data), "Open in MusicBrainz") {
+	if strings.Contains(string(data), "path") || strings.Contains(string(data), "View Plugin") || strings.Contains(string(data), "github.com") || !strings.Contains(string(data), "Run Cliamp in your terminal") || strings.Contains(string(data), "Open in MusicBrainz") {
 		t.Fatalf("unexpected activity payload: %s", data)
 	}
 }
 
-// A provider track links the card to the service it is playing from, and names
-// that service on the button. The title, the artwork and the button all open
-// the same page; the artist gets the provider's artist search, because no
-// artist id exists anywhere in the pipeline to build an exact page from.
+// A provider track still links the card to the service it is playing from
+// through the title, artwork, and artist line. The dynamic destination button
+// is gone, so the card carries only the app button unless a custom CTA is
+// configured. The artist gets the provider's artist search, because no artist
+// id exists anywhere in the pipeline to build an exact page from.
 func TestPresenceLinksAProviderTrackToItsOwnService(t *testing.T) {
 	state := playback.State{
 		Status: "playing", Title: "Track", Artist: "Artist",
@@ -349,14 +359,15 @@ func TestPresenceLinksAProviderTrackToItsOwnService(t *testing.T) {
 	if activity.StateURL != links.ArtistSearchURL {
 		t.Errorf("StateURL = %q; want the provider artist search", activity.StateURL)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in Spotify" || activity.Buttons[0].URL != links.ProviderURL {
-		t.Errorf("buttons = %+v; want Open in Spotify first", activity.Buttons)
+	if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" {
+		t.Errorf("buttons = %+v; want only the app button", activity.Buttons)
 	}
 }
 
-// With no provider link derived from the path, the Last.fm pages carry the
-// card. They come out of the same track.getInfo response that supplied the
-// artwork, so they cost no request the artwork did not already make.
+// With no provider link derived from the path, the Last.fm pages still carry
+// the title, artwork, and artist links. They come out of the same track.getInfo
+// response that supplied the artwork, so they cost no request the artwork did
+// not already make.
 func TestPresenceFallsBackToTheLastFmPages(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist"}
 	links := presence.Links{
@@ -374,14 +385,14 @@ func TestPresenceFallsBackToTheLastFmPages(t *testing.T) {
 	if activity.StateURL != links.ArtistURL {
 		t.Errorf("StateURL = %q; want the Last.fm artist page", activity.StateURL)
 	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in Last.fm" || activity.Buttons[0].URL != links.TrackURL {
-		t.Errorf("buttons = %+v; want the Last.fm track page", activity.Buttons)
+	if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" {
+		t.Errorf("buttons = %+v; want only the app button", activity.Buttons)
 	}
 }
 
 // The artist follows the track's destination wherever it can. A provider link
 // is the service the listener is actually playing from, so its search outranks
-// the exact catalog artist page: a card whose button reads "Open in Spotify"
+// the exact catalog artist page: a card whose title and artwork open Spotify
 // and whose artist opens Last.fm is pointing two ways at once. The catalog page
 // takes over for the tracks no provider claims, and the MusicBrainz search
 // covers everything else — so every tier but the last needs neither a key nor
@@ -440,9 +451,9 @@ func TestPresenceArtistLinkPrecedence(t *testing.T) {
 
 // YouTube arrives flagged as a stream because it plays through yt-dlp, and the
 // stream short-circuit exists because live radio has no stable track identity.
-// A watch URL is a stable identity — steadier than a search query — so a
-// derived provider link has to override that flag, or a whole provider is
-// excluded from linking.
+// A watch URL is a stable identity — steadier than a search query — so the
+// derived provider link still goes on the title and artwork, while the button
+// slot follows the custom CTA configuration like every other track.
 func TestPresenceLinksAStreamWhenThePathIdentifiesTheTrack(t *testing.T) {
 	state := playback.State{
 		Status: "playing", Title: "Track", Artist: "Artist", Stream: true,
@@ -452,68 +463,67 @@ func TestPresenceLinksAStreamWhenThePathIdentifiesTheTrack(t *testing.T) {
 		Provider:    "YouTube",
 		ProviderURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 	}
-	activity := presence.Build(state, presence.Options{}, "", links, time.Unix(1000, 0))
+	activity := presence.Build(state, presence.Options{}, "https://img/cover.jpg", links, time.Unix(1000, 0))
 
-	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Open in YouTube" || activity.Buttons[0].URL != links.ProviderURL {
-		t.Fatalf("buttons = %+v; want Open in YouTube first", activity.Buttons)
-	}
 	if activity.DetailsURL != links.ProviderURL {
 		t.Errorf("DetailsURL = %q; want the video", activity.DetailsURL)
 	}
+	if activity.Assets == nil || activity.Assets.LargeURL != links.ProviderURL {
+		t.Errorf("assets = %+v; want the artwork linked to the video", activity.Assets)
+	}
+	if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" {
+		t.Fatalf("buttons = %+v; want only the app button", activity.Buttons)
+	}
 }
 
-// The stream guard covers the search tier only, so whether a stream gets a
-// track button must not depend on the unrelated question of whether a Last.fm
-// key is configured. Whatever is playing has a name, and the search works from
-// a name alone — so a stream gets the button with no key exactly as it does
-// with one, and the card reads the same either way.
-func TestPresenceLinksAKeylessStreamToASearch(t *testing.T) {
+// A stream with no provider link still gets its artist search as a state link
+// and the configured CTA when one exists; nothing about the stream flag changes
+// the button rules.
+func TestPresenceLinksAKeylessStreamToTheArtistSearch(t *testing.T) {
 	state := playback.State{Status: "playing", Title: "Track", Artist: "Artist", Stream: true}
-	activity := presence.Build(state, presence.Options{}, "", presence.Links{}, time.Unix(1000, 0))
+	options := presence.Options{CTA: presence.Button{Label: "Listen", URL: "https://example.test/listen"}}
+	activity := presence.Build(state, options, "", presence.Links{}, time.Unix(1000, 0))
 
-	if len(activity.Buttons) != 2 {
-		t.Fatalf("buttons = %+v; want a track button beside the app one", activity.Buttons)
+	if activity.StateURL != "https://musicbrainz.org/search?method=indexed&query=Artist&type=artist" {
+		t.Errorf("StateURL = %q; want the MusicBrainz artist search", activity.StateURL)
 	}
-	if activity.Buttons[0].Label != "Open in MusicBrainz" || activity.Buttons[0].URL != "https://musicbrainz.org/search?method=indexed&query=Artist+Track&type=recording" {
-		t.Errorf("buttons[0] = %+v; want the MusicBrainz search", activity.Buttons[0])
+	if len(activity.Buttons) != 2 || activity.Buttons[0].Label != "Listen" || activity.Buttons[0].URL != "https://example.test/listen" {
+		t.Errorf("buttons = %+v; want the custom CTA beside the app button", activity.Buttons)
 	}
 }
 
-// The button names the catalog whose page it opens. A MusicBrainz recording
-// page must not be labelled Last.fm: the reader cannot tell from the card that
-// the word is wrong, and would expect the site they land on to be the one
-// named.
-func TestPresenceNamesTheCatalogOnTheTrackButton(t *testing.T) {
+// A catalog track page links the title, artwork, and artist line regardless of
+// which catalog supplied it; the source no longer changes a button label.
+func TestPresenceLinksCatalogPagesWithoutATrackButton(t *testing.T) {
 	cases := []struct {
 		name  string
 		links presence.Links
-		want  string
 	}{
 		{
-			name:  "a MusicBrainz page is named MusicBrainz",
+			name:  "a MusicBrainz page",
 			links: presence.Links{TrackURL: "https://musicbrainz.org/recording/1b022e01-4da6-387b-8658-8678046e4cef", Source: "MusicBrainz"},
-			want:  "Open in MusicBrainz",
 		},
 		{
-			name:  "a Last.fm page is named Last.fm",
+			name:  "a Last.fm page",
 			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track", Source: "Last.fm"},
-			want:  "Open in Last.fm",
 		},
 		{
-			name:  "an unnamed page reads as Last.fm",
+			name:  "an unnamed page",
 			links: presence.Links{TrackURL: "https://www.last.fm/music/Artist/_/Track"},
-			want:  "Open in Last.fm",
 		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			state := playback.State{Status: "playing", Title: "Track", Artist: "Artist"}
-			activity := presence.Build(state, presence.Options{}, "", testCase.links, time.Unix(1000, 0))
-			if len(activity.Buttons) == 0 || activity.Buttons[0].Label != testCase.want {
-				t.Fatalf("buttons = %+v; want %q first", activity.Buttons, testCase.want)
+			activity := presence.Build(state, presence.Options{}, "https://img/cover.jpg", testCase.links, time.Unix(1000, 0))
+			if activity.DetailsURL != testCase.links.TrackURL {
+				t.Fatalf("DetailsURL = %q; want %q", activity.DetailsURL, testCase.links.TrackURL)
 			}
-			if activity.Buttons[0].URL != testCase.links.TrackURL {
-				t.Fatalf("button url = %q; want %q", activity.Buttons[0].URL, testCase.links.TrackURL)
+			if activity.Assets == nil || activity.Assets.LargeURL != testCase.links.TrackURL {
+				t.Fatalf("assets = %+v; want large_url %q", activity.Assets, testCase.links.TrackURL)
+			}
+			if len(activity.Buttons) != 1 || activity.Buttons[0].Label != "Run Cliamp in your terminal" {
+				t.Fatalf("buttons = %+v; want only the app button", activity.Buttons)
 			}
 		})
 	}

@@ -36,30 +36,22 @@ const (
 	// through to be rejected.
 	minFieldRunes = 2
 
-	getCliampLabel  = "Run Cliamp in your terminal"
-	getCliampURL    = "https://www.cliamp.stream/"
-	lastFMName      = "Last.fm"
-	musicBrainzName = "MusicBrainz"
+	getCliampLabel = "Run Cliamp in your terminal"
+	getCliampURL   = "https://www.cliamp.stream/"
 
-	// musicBrainzSearch is the public search page. It is the button's last tier
-	// because it needs neither a key nor an exact recording, and it is the
-	// catalog the card may already have resolved a page from.
+	// musicBrainzSearch is the public search page used for the artist fallback
+	// link when no provider search or exact catalog page exists.
 	musicBrainzSearch = "https://musicbrainz.org/search"
-
-	// openInPrefix is the one verb the track button carries. It names the action
-	// rather than the destination's kind: the button opens a page whether that
-	// page plays the track (a provider), only describes it (a catalog), or is a
-	// search for it (the last tier), so a single neutral verb is true everywhere.
-	// See trackTarget.
-	openInPrefix = "Open in "
 )
 
 var getCliampButton = Button{Label: getCliampLabel, URL: getCliampURL}
 
-// Options controls the static fallback asset shown when artwork is unavailable.
+// Options controls the static card fields: the fallback asset shown when
+// artwork is unavailable and the optional user-configured first button.
 type Options struct {
 	LargeImage string
 	LargeText  string
+	CTA        Button
 }
 
 // Links are the public URLs a state resolves to, gathered so the payload
@@ -71,8 +63,8 @@ type Options struct {
 // malformed, so a value that is not known to be a URL must never be sent.
 type Links struct {
 	// Provider names the service ProviderURL belongs to. Only the name is carried
-	// here; trackTarget puts the fixed verb in front of it. It is empty when the
-	// playback path matched no allowlist.
+	// here for link bookkeeping; it is empty when the playback path matched no
+	// allowlist.
 	Provider string
 	// ProviderURL is that service's own page for the track, derived from the
 	// playback path.
@@ -85,10 +77,9 @@ type Links struct {
 	// its artist. They arrive with the artwork, so they cost no extra request.
 	TrackURL  string
 	ArtistURL string
-	// Source names the catalog TrackURL and ArtistURL came from, because the
-	// button's label moves with the destination. An empty value is read as
-	// Last.fm: before a second catalog existed, a track page could only be
-	// Last.fm's.
+	// Source names the catalog TrackURL and ArtistURL came from. An empty value
+	// is read as Last.fm when a caller needs the name: before a second catalog
+	// existed, a track page could only be Last.fm's.
 	Source string
 }
 
@@ -117,64 +108,16 @@ type Activity struct {
 	Buttons           []Button    `json:"buttons,omitempty"`
 }
 
-// buttons returns the CTA pair for state: a track link when one was
-// resolved, then the app link. Discord renders at most two buttons.
-func buttons(s playback.State, links Links) []Button {
-	if target, label := trackTarget(s, links); target != "" {
-		return []Button{{Label: label, URL: target}, getCliampButton}
+// buttons returns the CTA pair for options: the configured custom button when
+// it is complete and valid, then the app link. Discord renders at most two
+// buttons. An invalid custom button is omitted rather than sent, because
+// Discord refuses the entire activity for a malformed button; the engine
+// validates and logs the same error when it is constructed.
+func buttons(options Options) []Button {
+	if cta, err := NewCTA(options.CTA.Label, options.CTA.URL); err == nil && cta.URL != "" {
+		return []Button{cta, getCliampButton}
 	}
 	return []Button{getCliampButton}
-}
-
-// trackTarget returns the URL the track button opens and the label to put on
-// it. The provider's own page wins whenever the path yielded one, then the
-// catalog track page, then a MusicBrainz search.
-//
-// The label's name moves with the destination, because a fixed "Open in
-// Last.fm" would be wrong on a provider or a MusicBrainz page, and wrong in the
-// way the reader cannot detect from the card. The verb does not move: "Open in"
-// says only that the button opens a page, which is true of a provider that
-// plays the track, a catalog page that only describes it, and the search that
-// is the last tier. Splitting the verb by kind used to say "Listen on" for a
-// provider and "View on" for a catalog, which promised playback that a
-// paywalled or region-locked provider may not deliver and made a catalog page
-// read like something to inspect rather than something to open.
-//
-// The search stays as the last tier on purpose. It is the only one that works
-// with neither a key nor a recognised path, so dropping it would leave anyone
-// without a Last.fm key with no track button at all. MusicBrainz supplies it
-// rather than Last.fm because MusicBrainz is the card's other keyless source,
-// and a button named for a catalog must open that catalog.
-//
-// There is deliberately no stream check. There used to be one, and it made the
-// button depend on whether a Last.fm key was configured: a stream reached the
-// Last.fm page tier whenever a key supplied a page, and only fell through to
-// the guard when it did not. Whatever is playing has a name, a name is all the
-// search tier needs, and YouTube — flagged as a stream because it plays through
-// yt-dlp — is a case where linking is plainly right. So the button is offered
-// to a stream on the same terms as to anything else.
-func trackTarget(s playback.State, links Links) (target, label string) {
-	if links.ProviderURL != "" {
-		return links.ProviderURL, openInPrefix + links.Provider
-	}
-	if links.TrackURL != "" {
-		return links.TrackURL, openInPrefix + catalogName(links.Source)
-	}
-	artist := strings.TrimSpace(s.Artist)
-	title := strings.TrimSpace(s.Title)
-	if artist == "" || title == "" {
-		return "", ""
-	}
-	return musicBrainzSearchPage("recording", artist+" "+title), openInPrefix + musicBrainzName
-}
-
-// catalogName is the name the button puts after "Open in": the catalog the page
-// came from, or Last.fm when the caller named none.
-func catalogName(source string) string {
-	if source == "" {
-		return lastFMName
-	}
-	return source
 }
 
 // musicBrainzSearchPage builds a search URL for one of the catalog's entity
@@ -192,8 +135,8 @@ func musicBrainzSearchPage(kind, query string) string {
 // artwork link to: the provider's own when the path yielded one, otherwise the
 // catalog's track page.
 //
-// A search page is a button destination, not a link on the title, so this is
-// empty when neither exists.
+// A search page is not a link on the title, so this is empty when neither
+// exists.
 func trackPage(links Links) string {
 	if links.ProviderURL != "" {
 		return links.ProviderURL
@@ -211,7 +154,7 @@ func trackPage(links Links) string {
 // no provider claims. Ordering this the other way would put the artist on
 // Last.fm whenever the key was configured, which is nearly always, leaving the
 // provider tier to run for almost nobody — and pointing the artist somewhere
-// other than the title and the button beside it.
+// other than the title and the artwork beside it.
 //
 // Only the first tier needs an id, and no artist id exists anywhere in the
 // pipeline, so the artist is linkable in more cases than the track is: the
@@ -248,7 +191,8 @@ type Timestamps struct {
 }
 
 // Button is one link button on the card. Discord renders at most two, which is
-// the limit buttons builds its pair against.
+// the limit buttons builds its pair against, and caps a label at 32 characters
+// and a URL at 512 characters.
 type Button struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
@@ -306,7 +250,7 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 		DetailsURL:        track,
 		StateURL:          artistPage(s, links),
 		StatusDisplayType: statusDisplayState,
-		Buttons:           buttons(s, links),
+		Buttons:           buttons(options),
 	}
 
 	tooltip := albumTooltip(s.Album, s.Title, streamTitle)

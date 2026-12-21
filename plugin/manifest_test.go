@@ -121,7 +121,7 @@ func TestManifestMatchesTheGuest(t *testing.T) {
 		}
 	}
 
-	wantFields := []string{"app_id", "lastfm_api_key", "large_image", "large_text"}
+	wantFields := []string{"app_id", "lastfm_api_key", "large_image", "large_text", "cta_label", "cta_url"}
 	if len(manifest.Fields) != len(wantFields) {
 		t.Fatalf("manifest fields = %+v, want exactly %v", manifest.Fields, wantFields)
 	}
