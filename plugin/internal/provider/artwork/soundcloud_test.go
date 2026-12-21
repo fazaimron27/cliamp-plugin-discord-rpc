@@ -1,4 +1,4 @@
-package artwork
+package providerartwork
 
 // This file tests the SoundCloud source from inside the package, where the
 // request count and the lookup map are visible. What it holds is that only a
@@ -14,6 +14,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/artwork"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // soundCloudServer serves the oEmbed answer a test chooses and records the
@@ -204,7 +207,7 @@ func TestSoundCloudRemembersAHitAndItsExpiry(t *testing.T) {
 		t.Fatalf("requests = %d; want 1 while the answer is cached", got)
 	}
 
-	now = now.Add(cacheTTL + time.Second)
+	now = now.Add(artwork.CacheTTL + time.Second)
 	if _, err := resolver.Artwork(context.Background(), "https://soundcloud.com/artist/song"); err != nil {
 		t.Fatal(err)
 	}
@@ -230,12 +233,12 @@ func TestSoundCloudRetriesAMissAfterTheRetryWindow(t *testing.T) {
 		t.Fatalf("requests = %d; want the miss remembered", got)
 	}
 
-	now = now.Add(failureRetry + time.Second)
+	now = now.Add(artwork.FailureRetry + time.Second)
 	if _, err := resolver.Artwork(context.Background(), "https://soundcloud.com/artist/song"); err != nil {
 		t.Fatal(err)
 	}
 	if got := server.count(); got != 2 {
-		t.Errorf("requests = %d; want the miss retried after failureRetry", got)
+		t.Errorf("requests = %d; want the miss retried after artwork.FailureRetry", got)
 	}
 }
 
@@ -251,11 +254,37 @@ func TestSoundCloudForgetsExpiredLookups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	now = now.Add(cacheTTL + time.Second)
+	now = now.Add(artwork.CacheTTL + time.Second)
 	if _, err := resolver.Artwork(context.Background(), "https://soundcloud.com/artist/second"); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(resolver.known); got != 1 {
 		t.Errorf("remembered lookups = %d; want the expired entry dropped", got)
+	}
+}
+
+// TestSoundCloudResolveUsesTheValidatedTarget exercises the generic
+// ProviderSource contract the engine composes: an already validated target is
+// sent to oEmbed once and returned as the provider's artwork contribution.
+func TestSoundCloudResolveUsesTheValidatedTarget(t *testing.T) {
+	const cover = "https://i1.sndcdn.com/artworks-contract-t500x500.jpg"
+	server, resolver := newSoundCloudServer(t, http.StatusOK,
+		`{"thumbnail_url":"`+cover+`"}`)
+	target := provider.Resolve("https://m.soundcloud.com/artist/song?in=other/sets")
+	if !resolver.Handles(target) {
+		t.Fatal("Handles() = false for a validated SoundCloud track")
+	}
+	result, err := resolver.Resolve(context.Background(), artwork.Request{}, target)
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if result.Image != cover {
+		t.Errorf("Resolve().Image = %q; want %q", result.Image, cover)
+	}
+	if got := server.count(); got != 1 {
+		t.Fatalf("requests = %d; want 1", got)
+	}
+	if got := server.queries[0].Get("url"); got != "https://soundcloud.com/artist/song" {
+		t.Errorf("url = %q; want the canonical track page", got)
 	}
 }

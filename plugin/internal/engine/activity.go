@@ -8,7 +8,7 @@ import (
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/artwork"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/presence"
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // republishKey covers the state's public identity, the resolved artwork, and
@@ -19,7 +19,7 @@ func republishKey(state playback.State, info artwork.TrackInfo, links presence.L
 
 // linksFor gathers every public URL a state resolves to: the pages the catalog
 // reported, and the provider page the already-resolved target identifies.
-func linksFor(state playback.State, target tracklink.Target, info artwork.TrackInfo) presence.Links {
+func linksFor(state playback.State, target provider.Target, info artwork.TrackInfo) presence.Links {
 	links := presence.Links{
 		TrackURL:  info.TrackURL,
 		ArtistURL: info.ArtistURL,
@@ -38,7 +38,7 @@ func linksFor(state playback.State, target tracklink.Target, info artwork.TrackI
 // is already covered. The target was resolved once when the state arrived, so
 // the provider page, thumbnail and artist-search availability all come from
 // that reading rather than parsing the path again.
-func artworkRequest(state playback.State, target tracklink.Target) artwork.Request {
+func artworkRequest(state playback.State, target provider.Target) artwork.Request {
 	request := artwork.Request{
 		Path:        state.Path,
 		Artist:      state.Artist,

@@ -7,14 +7,15 @@ package artwork
 // caller schedules the next Step and a pacing wait on its own timer.
 //
 // The merge is per field rather than per source: the image comes from the
-// first of the derived thumbnail, the carried cover, SoundCloud, Last.fm and
-// MusicBrainz that has one. Catalog pages come from the first of Last.fm and
-// MusicBrainz that has them, while a provider track page always outranks a
-// catalog track page. A provider artist search outranks a catalog artist page,
-// but MusicBrainz may still fill the exact artist page when the provider has
-// no artist search for a nonblank artist. The blocking Resolve drives this
-// same state machine, so both callers share one merge and one set of cost
-// rules.
+// first of the derived thumbnail, the carried cover, a provider-specific
+// source, Last.fm and MusicBrainz that has one. Catalog pages come from the
+// first of Last.fm and MusicBrainz that has them, while a provider track page
+// always outranks a catalog track page. A provider artist search outranks a
+// catalog artist page, but MusicBrainz may still fill the exact artist page
+// when the provider has no artist search for a nonblank artist. Provider
+// sources enter through the generic ProviderSource contract, so no provider
+// name appears in this core. The blocking Resolve drives this same state
+// machine, so both callers share one merge and one set of cost rules.
 
 import (
 	"context"
@@ -22,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // StepResult is one increment of a lookup. Report carries the merged answer
@@ -41,12 +42,16 @@ type Lookup struct {
 	resolver Resolver
 	request  Request
 	stage    int
-	target   tracklink.Target
+	target   provider.Target
+
+	providerTrack []ProviderSource
+	providerIndex int
 
 	info              TrackInfo
 	hasDerived        bool
 	hasProviderPage   bool
 	hasProviderArtist bool
+	hasProviderImage  bool
 	playerImage       string
 	match             Match
 	failures          []error
@@ -55,7 +60,7 @@ type Lookup struct {
 const (
 	stageLastFM = iota
 	stagePlayer
-	stageSoundCloud
+	stageProviderTrack
 	stageMusicBrainzSearch
 	stageMusicBrainzCover
 	stageDone
@@ -70,7 +75,7 @@ func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 	if request.Target != nil {
 		lookup.target = *request.Target
 	} else {
-		lookup.target = tracklink.Resolve(request.Path)
+		lookup.target = provider.Resolve(request.Path)
 	}
 	image, hasDerived := r.derived(request.Path, lookup.target)
 
@@ -92,6 +97,11 @@ func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 	lookup.hasProviderPage = lookup.target.HasLink
 	if lookup.hasProviderPage {
 		_, lookup.hasProviderArtist = lookup.target.Link.ArtistSearch(request.Artist)
+	}
+	for _, source := range r.ProviderSources {
+		if source != nil && source.Placement() == PlacementTrackArtwork {
+			lookup.providerTrack = append(lookup.providerTrack, source)
+		}
 	}
 	if hasDerived {
 		return lookup, StepResult{Report: true, Info: lookup.info}
@@ -126,7 +136,7 @@ func (l *Lookup) step(ctx context.Context) StepResult {
 			return StepResult{}
 
 		case stagePlayer:
-			l.stage = stageSoundCloud
+			l.stage = stageProviderTrack
 			if l.hasDerived {
 				continue
 			}
@@ -136,20 +146,34 @@ func (l *Lookup) step(ctx context.Context) StepResult {
 			}
 			continue
 
-		case stageSoundCloud:
-			l.stage = stageMusicBrainzSearch
-			if l.hasDerived || l.playerImage != "" || l.resolver.SoundCloud == nil {
+		case stageProviderTrack:
+			if l.hasDerived || l.playerImage != "" || l.hasProviderImage {
+				l.stage = stageMusicBrainzSearch
 				continue
 			}
-			trackURL, ok := l.target.Link.SoundCloudTrack()
-			if !ok {
+			if l.providerIndex >= len(l.providerTrack) {
+				l.stage = stageMusicBrainzSearch
 				continue
 			}
-			cover, err := l.resolver.SoundCloud.artwork(ctx, trackURL)
+			source := l.providerTrack[l.providerIndex]
+			if !source.Handles(l.target) {
+				l.providerIndex++
+				continue
+			}
+			if paced, ok := source.(pacedProviderSource); ok {
+				if wait := paced.PaceWait(); wait > 0 {
+					return StepResult{Wait: wait}
+				}
+			}
+			l.providerIndex++
+			result, err := source.Resolve(ctx, l.request, l.target)
 			if err != nil {
 				l.failures = append(l.failures, err)
-			} else if cover != "" {
-				l.info.Image = cover
+			}
+			image := artworkURL(result.Image)
+			if image != "" {
+				l.info.Image = image
+				l.hasProviderImage = true
 			}
 			return StepResult{}
 

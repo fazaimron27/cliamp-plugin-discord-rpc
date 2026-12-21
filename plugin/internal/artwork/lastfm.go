@@ -17,25 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/tracklink"
-)
-
-const (
-	userAgent = "cliamp-discord-rpc/3.0.0"
-)
-
-const (
-	maxResponseSize = 1 << 20
-	// failureRetry is how long "no artwork yet" stands before the track is asked
-	// about again. A failed request and a response carrying no usable image are
-	// the same state of knowledge — Last.fm did not supply a URL — so they are
-	// held for the same interval.
-	failureRetry = 30 * time.Second
-	// cacheTTL bounds how long a resolved URL is reused. Far longer than
-	// failureRetry, because a URL is knowledge about the track rather than about
-	// the moment, and it is also what bounds the map: only tracks looked up
-	// within this window can still be held.
-	cacheTTL = time.Hour
+	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/provider"
 )
 
 // APIError is a failure Last.fm reported in its own protocol rather than as a
@@ -185,7 +167,7 @@ func NewLastFM(apiKey string, options ...LastFMOption) *LastFM {
 }
 
 // remember records what a lookup found. An answer naming an image is held for
-// cacheTTL; an answer without one is retried after failureRetry, because it
+// CacheTTL; an answer without one is retried after FailureRetry, because it
 // describes a moment rather than the track.
 //
 // The expiry is keyed on the image rather than on "any field is set". That
@@ -197,9 +179,9 @@ func (r *LastFM) remember(key string, info TrackInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.forget()
-	expires := r.now().Add(failureRetry)
+	expires := r.now().Add(FailureRetry)
 	if info.Image != "" {
-		expires = r.now().Add(cacheTTL)
+		expires = r.now().Add(CacheTTL)
 	}
 	r.known[key] = lookup{info: info, expires: expires}
 }
@@ -207,7 +189,7 @@ func (r *LastFM) remember(key string, info TrackInfo) {
 // forget drops every lookup that has expired, so the map holds only live
 // entries. It runs on write rather than on a timer because a lookup is the only
 // thing that adds one, and the TTLs keep the map small enough for the scan: only
-// tracks looked up in the last cacheTTL can be present. The caller holds mu.
+// tracks looked up in the last CacheTTL can be present. The caller holds mu.
 func (r *LastFM) forget() {
 	now := r.now()
 	for key, entry := range r.known {
@@ -302,7 +284,7 @@ func (r *LastFM) Enabled() bool {
 // a URL is republished with nothing else checking it, so "https:///x" has to
 // be refused here rather than by an allowlist downstream.
 func lastFMURL(raw string) string {
-	parsed, ok := tracklink.PublishableHTTPS(raw)
+	parsed, ok := provider.PublishableHTTPS(raw)
 	if !ok || parsed.Hostname() == "" {
 		return ""
 	}
@@ -317,7 +299,7 @@ func (r *LastFM) failed(key string, err error) error {
 }
 
 // get performs one Last.fm request and returns its body, capped at
-// maxResponseSize. Resolve and Validate both go through it so the request shape
+// MaxResponseSize. Resolve and Validate both go through it so the request shape
 // — URL, header, size limit — and the policy on what an error may say are stated
 // once rather than twice.
 //
@@ -339,14 +321,14 @@ func (r *LastFM) get(ctx context.Context, query url.Values) ([]byte, error) {
 	response, err := r.fetcher.Fetch(ctx, FetchRequest{
 		Method:  "GET",
 		URL:     r.endpoint + "?" + query.Encode(),
-		Headers: map[string]string{"User-Agent": userAgent},
+		Headers: map[string]string{"User-Agent": UserAgent},
 	})
 	if err != nil {
 		return nil, errors.New("Last.fm request failed")
 	}
 	body := response.Body
-	if len(body) > maxResponseSize {
-		body = body[:maxResponseSize]
+	if len(body) > MaxResponseSize {
+		body = body[:MaxResponseSize]
 	}
 	if response.Status != statusOK {
 		failure := apiError(body)

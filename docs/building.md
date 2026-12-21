@@ -97,9 +97,10 @@ To remove a source deployment, run `cliamp plugins remove discord-rpc`.
 
 `plugin/` is its own Go module, so run the test and vet commands from that
 directory. The suite covers playback state and precedence, diagnostics,
-manifest and permission generation, artwork tiers and catalogs, Discord client
-framing and lifecycle, the incremental engine, path-to-link allowlists,
-release-pin and artifact guards, and workflow runner pins.
+manifest and permission generation, artwork tiers, catalogs, and provider-owned
+artwork sources, Discord client framing and lifecycle, the incremental engine,
+provider inventory and path-to-link allowlists, release-pin and artifact
+guards, and workflow runner pins.
 
 Tests are laid out by one rule: every test sits beside the package it tests,
 and external test packages reach only the exported surface.

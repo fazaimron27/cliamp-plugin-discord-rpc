@@ -100,13 +100,13 @@ func TestReleasePinsAgreeWithPluginVersion(t *testing.T) {
 	})
 
 	t.Run("user agent", func(t *testing.T) {
-		source := repoFile(t, filepath.Join("plugin", "internal", "artwork", "lastfm.go"))
-		match := regexp.MustCompile(`(?m)^\s*userAgent = "cliamp-discord-rpc/([^"]+)"`).FindStringSubmatch(source)
+		source := repoFile(t, filepath.Join("plugin", "internal", "artwork", "fetch.go"))
+		match := regexp.MustCompile(`(?m)^\s*UserAgent = "cliamp-discord-rpc/([^"]+)"`).FindStringSubmatch(source)
 		if match == nil {
-			t.Fatal("plugin/internal/artwork/lastfm.go declares no userAgent")
+			t.Fatal("plugin/internal/artwork/fetch.go declares no UserAgent")
 		}
 		if match[1] != number {
-			t.Fatalf("plugin/internal/artwork/lastfm.go userAgent = %q, want %q", match[1], number)
+			t.Fatalf("plugin/internal/artwork/fetch.go UserAgent = %q, want %q", match[1], number)
 		}
 	})
 
