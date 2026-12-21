@@ -110,7 +110,7 @@ plugin reconnects when Discord restarts.
 published, the last successful publish, and the last error:
 
 ```text
-plugin        3.0.0
+plugin        3.1.0
 status        playing
 publishable   yes
 last publish  2026-12-13T05:30:00Z
