@@ -2,9 +2,10 @@ package provider
 
 // This file holds the shared allowlist mechanisms that turn a provider's path
 // into a public URL: opaque URI translation and page pass-through. The URLs
-// and identities each provider owns live in that provider's file, and video
-// and NetEase rebuilds live with their providers too. No mechanism performs
-// network or host I/O; a path that matches nothing is published nowhere.
+// and identities each provider owns live in that provider's file, and video,
+// NetEase, and Bilibili rebuilds live with their providers too. No mechanism
+// performs network or host I/O; a path that matches nothing is published
+// nowhere.
 //
 // The three mechanisms are different in kind, and each one guarantees less
 // than the one before it: a URI like spotify:track:<id> has no public form of

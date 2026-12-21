@@ -33,14 +33,6 @@ var inventoryDefinitions = []Definition{
 			"the path",
 	},
 	{
-		ID:       Bilibili,
-		Name:     "Bilibili",
-		Category: CategoryStreaming,
-		Status:   StatusCandidate,
-		Reason: "candidate: yt-dlp preserves a public video URL, but no " +
-			"allowlisted URL rule or verified public thumbnail host exists yet",
-	},
-	{
 		ID:       Plex,
 		Name:     "Plex",
 		Category: CategorySelfHosted,

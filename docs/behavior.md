@@ -218,7 +218,7 @@ source that must not publish a link.
 | Streaming | iBroadcast | MusicBrainz | — | catalog |
 | Streaming | Telegram | MusicBrainz | — | catalog |
 | Streaming | Bandcamp | MusicBrainz | — | catalog |
-| Streaming | Bilibili | MusicBrainz | — | catalog |
+| Streaming | Bilibili | MusicBrainz | provider page | catalog |
 | Self-hosted | Plex | MusicBrainz | — | catalog |
 | Self-hosted | Jellyfin | MusicBrainz | — | catalog |
 | Self-hosted | Emby | MusicBrainz | — | catalog |
@@ -246,17 +246,19 @@ has no identity of its own: Cliamp resolves each entry to its own playback path
 path's artwork and links. In a link column, `catalog` is Last.fm's exact page
 when a key resolves one, then MusicBrainz's exact page or its search, so the
 artist stays linkable without a key. `provider search` is the service's own
-search for the artist's name. A dash means no public provider page is
-published: a local file has no public page, a podcast episode and a radio
-stream have no stable public identity, and private or self-hosted library paths
-resolve through URLs that can carry a live credential. Bilibili paths can carry
-a public video URL, but its canonical URL rule and a public thumbnail host have
-not been verified yet; Xiaoyuzhou's episode page is resolved to a CDN audio URL
-before the plugin sees it, so that public page identity is lost. `Internet
-radio` covers your own stations, and `cliamp radio` covers Cliamp's built-in
-channels. `YouTube (All)` is Cliamp's third YouTube choice and uses the same
-video URL and card treatment as YouTube; it lists every playlist, music and
-video alike, while YouTube and YouTube Music keep to one kind each.
+search for the artist's name. Bilibili video paths are rebuilt onto the canonical
+public video page from a validated BV id and optional numeric multipart part;
+its thumbnails are not derivable from the BV id and no stable keyless image
+source has been verified, so its artwork stays on the catalog fallback. A dash
+means no public provider page is published: a local file has no public page, a
+podcast episode and a radio stream have no stable public identity, Xiaoyuzhou's
+episode page is resolved to a CDN audio URL before the plugin sees it, and
+private or self-hosted library paths resolve through URLs that can carry a live
+credential. `Internet radio` covers your own stations, and `cliamp radio`
+covers Cliamp's built-in channels. `YouTube (All)` is Cliamp's third YouTube
+choice and uses the same video URL and card treatment as YouTube; it lists every
+playlist, music and video alike, while YouTube and YouTube Music keep to one
+kind each.
 
 ## Card links
 
@@ -315,7 +317,10 @@ the one before it:
   valid 11-character video id and are rebuilt onto the canonical host with only
   that id. NetEase URLs require the song route or plain song id and are rebuilt
   as `https://music.163.com/song?id=<id>`, dropping fragments and extra
-  parameters.
+  parameters. Bilibili `/video/BV...` URLs require a 12-character BV id (a
+  Base58 suffix) and an optional positive numeric part `p`; they are rebuilt as
+  `https://www.bilibili.com/video/<BV id>` (with `?p=<part>` when present),
+  dropping fragments and other query parameters.
 - **Page pass-through:** SoundCloud and Mixcloud track pages have the path
   slug as their identity. Their canonical host, exact two-segment path, slug
   charset, and reserved namespace segments are checked; query and fragment are

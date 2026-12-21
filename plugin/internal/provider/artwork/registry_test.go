@@ -22,6 +22,7 @@ var linkableProviderPaths = []string{
 	"https://music.163.com/#/song?id=12345",
 	"https://soundcloud.com/artist/song",
 	"https://www.mixcloud.com/artist/show",
+	"https://www.bilibili.com/video/BV1ogUxz3Eoi?p=2",
 }
 
 var expectedProviderArtwork = []struct {
