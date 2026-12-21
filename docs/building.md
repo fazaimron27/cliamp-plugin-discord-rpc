@@ -22,9 +22,9 @@ downloading a release archive. For a normal installation, the
 
 The daemonless plugin needs a Cliamp build that accepts `ipc:<pattern>` manifest
 permissions and provides the `ipc.connect`, `ipc.read`, `ipc.write`, and
-`ipc.close` host byte-stream service. Until that capability is part of an
-upstream release, use a Cliamp checkout that carries the local IPC change and
-put its binary on `PATH` as `cliamp`:
+`ipc.close` host byte-stream service. Use a Cliamp 3 build that carries the
+local IPC change, or a checkout with it, and put its binary on `PATH` as
+`cliamp`:
 
 ```sh
 cd <your-cliamp-checkout-with-local-ipc>
@@ -112,6 +112,14 @@ permissions (including the high-risk `ipc:` patterns) and asks for approval:
 install -Dm644 ./discord-rpc.wasm ~/.config/cliamp/plugins/discord-rpc.wasm
 cliamp plugins trust discord-rpc
 ```
+
+Add the matching user allowlist entry under `[plugins]` in
+`~/.config/cliamp/config.toml` and restart Cliamp. The Linux example is
+`allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]`; macOS uses
+`"$TMPDIR/discord-ipc-*"` and Windows uses the literal string
+`'\\.\pipe\discord-ipc-*'`. See
+[Install the plugin](../README.md#install-the-plugin) for nested layout
+patterns; `cliamp plugins reload` does not reload `allowed_ipc`.
 
 That is the whole daemonless install. Only if you are testing the daemon
 fallback, also install the daemon:

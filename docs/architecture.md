@@ -41,7 +41,12 @@ this repository. Its embedded manifest declares `keymap`, `ui`, `http`, and the
 exact `ipc:<pattern>` grants for the Discord endpoints the plugin may reach,
 including the runtime and temp roots, Flatpak/Snap subdirectories, and the
 Windows named-pipe pattern. Cliamp validates those permissions before loading
-the guest and checks them again at each IPC call.
+the guest and checks them again at each IPC call. A connection also needs a
+matching entry in `[plugins] allowed_ipc` in `config.toml`, which Cliamp reads
+at startup. Allowlist entries use the same path syntax and may omit the `ipc:`
+manifest prefix, so the Linux example
+`allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]` pairs with the manifest's
+`ipc:discord-ipc-*` grant. Both checks must match the resolved endpoint.
 
 ## Local IPC Host Contract
 
@@ -148,7 +153,8 @@ broken store cannot silently disable the card. `Alt+S` opens a `ui.screen` table
 built from one live reading plus the stored record. Because Cliamp checks a
 file's bytes and permissions together, an upgraded plugin needs fresh approval
 when either changes, and the approval screen highlights every `ipc:` pattern as
-high-risk local IPC access.
+high-risk local IPC access. The separate `allowed_ipc` allowlist in
+`config.toml` must also match the endpoint, and Cliamp reads it at startup.
 
 The daemonless engine in `plugin/internal/engine` is incremental rather than
 blocking: each event or timer callback performs one bounded host IPC operation,

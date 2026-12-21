@@ -78,6 +78,9 @@ Building and internals live under [`docs/`](docs/) —
   capability rejects the manifest; see
   [Daemon fallback path](#daemon-fallback-path). To build a suitable Cliamp, see
   [Building from source](docs/building.md).
+- A matching entry in `[plugins] allowed_ipc` in `~/.config/cliamp/config.toml`,
+  as shown under [Install the plugin](#install-the-plugin). Approval at install
+  is the first check; the allowlist is the second.
 - The Discord desktop client, signed in. Discord in a web browser does not
   expose the local IPC socket Rich Presence uses.
 
@@ -132,10 +135,29 @@ approval. Cliamp still refuses its own `cliamp.sock`, `.pid`, and `.lock`
 files, and the plugin owns all Discord handshake, framing, request, and
 reconnect logic.
 
-Approve to install, then restart Cliamp, or run
-`cliamp plugins reload discord-rpc`, so a running player loads the module. On a
-Cliamp build that rejects the `ipc` permission, see
-[Daemon fallback path](#daemon-fallback-path).
+Cliamp's second local IPC check is the user allowlist. Add a matching entry
+under `[plugins]` in `~/.config/cliamp/config.toml`, merging it with any
+existing `[plugins]` section:
+
+```toml
+[plugins]
+allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]
+```
+
+On macOS use `$TMPDIR/discord-ipc-*`; on Windows use the TOML literal string
+`'\\.\pipe\discord-ipc-*'`. For a Flatpak, Snap, or other Discord layout in a
+runtime or temp subdirectory, add the matching pattern from the approval
+prompt without its `ipc:` prefix, for example
+`"$XDG_RUNTIME_DIR/app/com.discordapp.Discord/discord-ipc-*"`. The manifest
+permission always carries the `ipc:` prefix (the manifest includes
+`ipc:discord-ipc-*` plus rooted grants for subdirectory layouts), while
+`allowed_ipc` entries use the path pattern with or without that prefix. Cliamp
+reads the allowlist only at startup, so fully quit and restart it after editing
+`config.toml`; `cliamp plugins reload` does not reload the allowlist.
+
+Approve to install, add the allowlist entry, then restart Cliamp so the running
+player loads the module and allowlist. On a Cliamp build that rejects the
+`ipc` permission, see [Daemon fallback path](#daemon-fallback-path).
 
 ### Daemon fallback path
 
@@ -710,8 +732,13 @@ presence.
 - If using a custom application, confirm `app_id` exactly matches its Discord
   Application ID.
 - On the daemonless path, check that the player has granted the `ipc:` patterns
-  and that Discord's socket or named pipe exists in one of the declared roots;
-  the plugin lists the exact patterns in its approval output. If the plugin log
+  and that `[plugins] allowed_ipc` in `~/.config/cliamp/config.toml` has an
+  entry matching Discord's actual endpoint (for example
+  `["$XDG_RUNTIME_DIR/discord-ipc-*"]` on Linux), then restart Cliamp. The
+  approval output lists the exact manifest patterns. Also confirm Discord's
+  socket or named pipe exists in one of the declared roots. `ipc allowlist
+  required` in the log or `last error` means the allowlist is missing or does
+  not match, and `cliamp plugins reload` does not reload it. If the plugin log
   says `local IPC unavailable, using cliamp-rpcd`, it is on the daemon fallback.
 - On the fallback path, check the daemon log with
   `journalctl --user -u cliamp-rpcd -f`, and restart the daemon after starting
@@ -726,12 +753,13 @@ build cannot run this artifact even though the plugin keeps a daemon fallback:
 the manifest is validated before the guest starts.
 
 On such a build, use the 2.2 release line's plugin and `cliamp-rpcd` daemon. If
-a newer Cliamp accepts the manifest but the plugin logs
-`local IPC unavailable, using cliamp-rpcd`, approve the `ipc:` patterns or
-reinstall the plugin, then make sure the fallback daemon is running if you want
-the snapshot fallback. A host that returns `unknown host method "ipc.connect"`
-or `ipc:<pattern> permission required` is describing that same missing or
-unapproved capability.
+a newer Cliamp accepts the manifest but the plugin reports `ipc allowlist
+required` or logs `local IPC unavailable, using cliamp-rpcd`, add a matching
+`[plugins] allowed_ipc` entry and restart Cliamp, approve the `ipc:` patterns
+or reinstall the plugin, then make sure the fallback daemon is running if you
+want the snapshot fallback. A host that returns `unknown host method
+"ipc.connect"` or `ipc:<pattern> permission required` is describing that same
+missing or unapproved capability.
 
 ### The plugin has not published yet
 

@@ -139,8 +139,20 @@ Cliamp downloads `discord-rpc.wasm`, shows its SHA-256 and permissions, and
 asks for approval. On a Cliamp build with local IPC support the prompt also
 prints a high-risk warning with every exact `ipc:<pattern>` grant; approve it to
 enable the daemonless path, and expect fresh approval if a later release changes
-those patterns. A second install reports that the plugin already exists; remove
-it first with `cliamp plugins remove discord-rpc` to reinstall.
+those patterns.
+
+The manifest approval is only the first check. Add the matching user allowlist
+entry under `[plugins]` in `~/.config/cliamp/config.toml` and restart Cliamp:
+
+```toml
+[plugins]
+allowed_ipc = ["$TMPDIR/discord-ipc-*"]
+```
+
+If Discord uses a subdirectory layout, add the corresponding pattern from the
+approval prompt without its `ipc:` prefix. `cliamp plugins reload` does not
+reload the allowlist. A second install reports that the plugin already exists;
+remove it first with `cliamp plugins remove discord-rpc` to reinstall.
 
 ## Keep it running
 

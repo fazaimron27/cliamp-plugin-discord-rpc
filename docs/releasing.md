@@ -126,7 +126,10 @@ A host that accepts the manifest but lacks or refuses the IPC capability at
 runtime can still use the daemon fallback, and the approved `ipc:<pattern>`
 list is stored with the trust record. Adding or changing a pattern changes the
 approval prompt, so release notes and migration notes must tell users to expect
-a fresh high-risk local IPC approval. `cliamp-rpcd --update` on an older host
+a fresh high-risk local IPC approval. Approval is only the first check: users
+must also add a matching entry under `[plugins] allowed_ipc` in `config.toml`
+and restart Cliamp, because the allowlist is read at startup. Release notes and
+migration notes must name both checks. `cliamp-rpcd --update` on an older host
 must not silently replace a daemon-compatible plugin with a manifest that host
 cannot load.
 
@@ -205,7 +208,8 @@ Until then, cut a final release or tag nothing.
    permission list. Before tagging, confirm the root artifact's embedded
    manifest declares the same `http` and `ipc:<pattern>` permissions as
    `plugin/plugin.json`, and that the release notes state the Cliamp local IPC
-   requirement and the fresh approval prompt.
+   requirement, the fresh approval prompt, and the matching `[plugins]
+   allowed_ipc` entry users must add and reload by restarting Cliamp.
 3. For a major that drops a Cliamp line or a shipped flag, confirm
    `docs/migrating-to-VERSION.md` exists and its symptom table matches what
    the release actually prints. The guide is part of the release, not an
