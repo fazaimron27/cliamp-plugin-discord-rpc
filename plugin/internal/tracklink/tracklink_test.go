@@ -37,6 +37,18 @@ var refusedPaths = []struct {
 	{"qobuz with a non-numeric id", "qobuz://track/abc"},
 	{"qobuz with a query suffix", "qobuz://track/123?x=1"},
 	{"qobuz with a path traversal", "qobuz://track/../../../evil"},
+	{"tidal plugin track with no id", "plugin://tidal/"},
+	{"tidal plugin track with a non-numeric id", "plugin://tidal/abc"},
+	{"yandex plugin track with an album suffix", "plugin://yandex/123:456"},
+	{"qobuz plugin track with a query suffix", "plugin://qobuz/123?x=1"},
+	{"qobuz plugin track with a fragment", "plugin://qobuz/123#x"},
+	{"qobuz plugin track with a path traversal", "plugin://qobuz/%2e%2e"},
+	{"qobuz plugin track with an extra segment", "plugin://qobuz/123/456"},
+	{"qobuz plugin track with an escaped id", "plugin://qobuz/%31%32%33"},
+	{"plugin track with a lookalike plugin id", "plugin://tidal.evil/123"},
+	{"plugin track with an uppercase plugin id", "plugin://Tidal/123"},
+	{"plugin track with a credential in the authority", "plugin://user@tidal/123"},
+	{"unlisted plugin id has no public page", "plugin://lyrion/12345"},
 	{"lyrion is self-hosted", "lyrion://track/12345"},
 	{"ibroadcast is a private library", "ibroadcast://track/12345"},
 	{"telegram is chat-internal", "telegram:123456789:42"},
@@ -193,8 +205,8 @@ func TestFindNeverPublishesACredentialSubstring(t *testing.T) {
 
 // TestFindTranslatesOpaqueURIs covers the translation mechanism: a URI with no
 // public form of its own — spotify:track:<id>, tidal://track/<id>,
-// yandex:track:<id>, qobuz://track/<id> — is translated into one after its id
-// is checked.
+// yandex:track:<id>, qobuz://track/<id>, and Cliamp v3's plugin:// paths — is
+// translated into one after its id is checked.
 func TestFindTranslatesOpaqueURIs(t *testing.T) {
 	cases := []struct {
 		name string
@@ -224,6 +236,21 @@ func TestFindTranslatesOpaqueURIs(t *testing.T) {
 		{
 			name: "qobuz track",
 			path: "qobuz://track/123456789",
+			want: Link{Provider: "Qobuz", URL: "https://play.qobuz.com/track/123456789"},
+		},
+		{
+			name: "tidal cliamp plugin track",
+			path: "plugin://tidal/123456789",
+			want: Link{Provider: "Tidal", URL: "https://tidal.com/browse/track/123456789"},
+		},
+		{
+			name: "yandex cliamp plugin track",
+			path: "plugin://yandex/12345678",
+			want: Link{Provider: "Yandex Music", URL: "https://music.yandex.ru/track/12345678"},
+		},
+		{
+			name: "qobuz cliamp plugin track",
+			path: "plugin://qobuz/123456789",
 			want: Link{Provider: "Qobuz", URL: "https://play.qobuz.com/track/123456789"},
 		},
 	}
@@ -524,6 +551,9 @@ var linkablePaths = []struct {
 	{"tidal track", "tidal://track/123456789"},
 	{"yandex track", "yandex:track:12345678"},
 	{"qobuz track", "qobuz://track/123456789"},
+	{"tidal cliamp plugin track", "plugin://tidal/123456789"},
+	{"yandex cliamp plugin track", "plugin://yandex/12345678"},
+	{"qobuz cliamp plugin track", "plugin://qobuz/123456789"},
 	{"netease song", "https://music.163.com/#/song?id=17241424"},
 	{"soundcloud page", "https://soundcloud.com/artist/song"},
 	{"mixcloud page", "https://www.mixcloud.com/artist/show"},

@@ -272,7 +272,12 @@ less than the one before it:
 - **URI translation:** `spotify:track:<id>`, `spotify:episode:<id>`,
   `tidal://track/<id>`, `yandex:track:<id>`, and `qobuz://track/<id>` are
   translated after the identifier passes its charset check (base62 for
-  Spotify, decimal for Tidal, Yandex, and Qobuz).
+  Spotify, decimal for Tidal, Yandex, and Qobuz). Cliamp v3's
+  `plugin://tidal/<id>`, `plugin://yandex/<id>`, and `plugin://qobuz/<id>`
+  paths from the official provider plugins are translated the same way: the
+  plugin id is allowlisted and the track id must still be bare decimal, so a
+  percent-escaped id is refused. The legacy forms remain so saved tracks from
+  older Cliamp versions keep their links; any other `plugin://` id is refused.
 - **URL rebuild:** YouTube, YouTube Music, and `youtu.be` watch URLs require a
   valid 11-character video id and are rebuilt onto the canonical host with only
   that id. NetEase URLs require the song route or plain song id and are rebuilt
