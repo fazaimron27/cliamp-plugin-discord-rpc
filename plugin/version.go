@@ -7,4 +7,4 @@ package main
 // pluginVersion is the release this plugin reports in diagnostics and status
 // output. It must match the version in plugin.json and the commands in the
 // release docs.
-const pluginVersion = "3.1.0"
+const pluginVersion = "3.2.0"
