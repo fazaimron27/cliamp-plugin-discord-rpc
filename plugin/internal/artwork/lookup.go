@@ -94,6 +94,10 @@ func (r Resolver) Begin(request Request) (*Lookup, StepResult) {
 	if hasDerived {
 		lookup.info.Image = image
 	}
+	if request.SkipCatalog {
+		lookup.stage = stageDone
+		return lookup, StepResult{Report: true, Info: lookup.info, Done: true}
+	}
 	lookup.hasProviderPage = lookup.target.HasLink
 	if lookup.hasProviderPage {
 		_, lookup.hasProviderArtist = lookup.target.Link.ArtistSearch(request.Artist)

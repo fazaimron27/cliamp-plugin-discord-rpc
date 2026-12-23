@@ -26,11 +26,12 @@ func (f *fakeSource) Track() (trackState, error)   { return f.track, nil }
 func ptr[T any](value T) *T { return &value }
 
 // A playback.state event carries the whole card, so it must win over the
-// player even when the two disagree.
+// player even when the two disagree. Its title already matches its stream
+// title, as Cliamp resolves both from the same ICY display.
 func TestBuildStatePrefersEventFields(t *testing.T) {
 	event := playbackEvent{
 		Status:      ptr("playing"),
-		Title:       ptr("Event Title"),
+		Title:       ptr("Event Song"),
 		Artist:      ptr("Event Artist"),
 		Album:       ptr("Event Album"),
 		Path:        ptr("/event/path.flac"),
@@ -55,7 +56,7 @@ func TestBuildStatePrefersEventFields(t *testing.T) {
 	}
 	want := playback.State{
 		Status:        "playing",
-		Title:         "Event Title",
+		Title:         "Event Song",
 		Artist:        "Event Artist",
 		Album:         "Event Album",
 		Path:          "/event/path.flac",
@@ -73,7 +74,9 @@ func TestBuildStatePrefersEventFields(t *testing.T) {
 }
 
 // A track.change carries the track but no status and no position, so the
-// missing half has to come from the player and must not be left at zero.
+// missing half has to come from the player and must not be left at zero. Its
+// raw title is replaced by the stream title, the same way Cliamp displays a
+// live stream.
 func TestBuildStateFallsBackWhenTheEventOmitsFields(t *testing.T) {
 	event := playbackEvent{
 		Title: ptr("Event Title"),
@@ -98,7 +101,7 @@ func TestBuildStateFallsBackWhenTheEventOmitsFields(t *testing.T) {
 	if !ok {
 		t.Fatal("withheld a state the player could complete")
 	}
-	if state.Status != "playing" || state.Title != "Event Title" || state.Album != "Event Album" {
+	if state.Status != "playing" || state.Title != "Player Song" || state.Album != "Event Album" {
 		t.Errorf("event fields did not win: %+v", state)
 	}
 	if state.Artist != "Artist" || state.Path != "/music/track.flac" {
@@ -115,6 +118,71 @@ func TestBuildStateFallsBackWhenTheEventOmitsFields(t *testing.T) {
 	}
 	if !state.Live {
 		t.Errorf("state = %+v; want live from track.get", state)
+	}
+}
+
+// A live stream's title is resolved the way Cliamp displays it, so a
+// track.change with the raw station title and the player's ICY title agrees
+// with the later playback.state event that already carries the split display.
+func TestBuildStateAppliesStreamTitleDisplay(t *testing.T) {
+	tests := []struct {
+		name       string
+		event      playbackEvent
+		player     playerState
+		track      trackState
+		wantArtist string
+		wantTitle  string
+	}{
+		{
+			name:       "track change splits the ICY title",
+			event:      playbackEvent{Status: ptr("playing"), Title: ptr("Radio One")},
+			player:     playerState{StreamTitle: " Artist - Song "},
+			track:      trackState{Stream: true, Live: true},
+			wantArtist: "Artist",
+			wantTitle:  "Song",
+		},
+		{
+			name: "playback state already resolved stays the same",
+			event: playbackEvent{
+				Status: ptr("playing"), Title: ptr("Song"), Artist: ptr("Artist"),
+				StreamTitle: ptr("Artist - Song"), Stream: ptr(true),
+			},
+			track:      trackState{Live: true},
+			wantArtist: "Artist",
+			wantTitle:  "Song",
+		},
+		{
+			name:      "title without separator replaces the title",
+			event:     playbackEvent{Status: ptr("playing"), Title: ptr("Radio One")},
+			player:    playerState{StreamTitle: "Just a Song"},
+			track:     trackState{Stream: true},
+			wantTitle: "Just a Song",
+		},
+		{
+			name:      "broken separator keeps the track title",
+			event:     playbackEvent{Status: ptr("playing"), Title: ptr("Radio One")},
+			player:    playerState{StreamTitle: "Artist - "},
+			track:     trackState{Stream: true},
+			wantTitle: "Radio One",
+		},
+		{
+			name:      "non-stream ignores the stream title",
+			event:     playbackEvent{Status: ptr("playing"), Title: ptr("Track")},
+			player:    playerState{StreamTitle: "Artist - Song"},
+			wantTitle: "Track",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			source := &fakeSource{player: test.player, track: test.track}
+			state, ok, err := buildState(test.event, source)
+			if err != nil || !ok {
+				t.Fatalf("buildState() = %+v, %v, %v", state, ok, err)
+			}
+			if state.Artist != test.wantArtist || state.Title != test.wantTitle {
+				t.Fatalf("artist/title = %q/%q; want %q/%q", state.Artist, state.Title, test.wantArtist, test.wantTitle)
+			}
+		})
 	}
 }
 

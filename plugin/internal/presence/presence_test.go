@@ -156,6 +156,36 @@ func TestPresenceUsesTheStreamTitleAsTheArtistLine(t *testing.T) {
 	}
 }
 
+// A station that sends no song metadata still has a useful second line. The
+// state carries "Live Radio"; the fallback large_text is omitted because
+// Discord renders it as another line under the state.
+func TestPresenceLabelsStationOnlyLiveRadio(t *testing.T) {
+	state := playback.State{
+		Status: "playing", Stream: true, Live: true,
+		Title: "Gen 98.7 FM (Jakarta) [32k] · Indonesia", Duration: 300, Position: 12, StartedAt: 900,
+	}
+	activity := presence.Build(state, presence.Options{LargeImage: "cliamp", LargeText: "Cliamp"}, "", presence.Links{}, time.Unix(1000, 0))
+
+	if activity.Details != state.Title {
+		t.Errorf("details = %q; want the station title", activity.Details)
+	}
+	if activity.State != "Live Radio" {
+		t.Errorf("state = %q; want Live Radio", activity.State)
+	}
+	if activity.StateURL != "" {
+		t.Errorf("state URL = %q; want none for a station with no artist", activity.StateURL)
+	}
+	if activity.StatusDisplayType != 2 {
+		t.Errorf("status display type = %d; want the station title from details", activity.StatusDisplayType)
+	}
+	if activity.Assets == nil || activity.Assets.LargeImage != "cliamp" || activity.Assets.LargeText != "" {
+		t.Errorf("assets = %+v; want the fallback asset without a duplicate large_text", activity.Assets)
+	}
+	if activity.Timestamps != nil {
+		t.Errorf("timestamps = %+v; want none for a live stream", activity.Timestamps)
+	}
+}
+
 // A finite track still gets its timeline; only a live flag suppresses it, and
 // a zero duration never produces one.
 func TestPresenceTimelineNeedsADurationAndNoLiveFlag(t *testing.T) {

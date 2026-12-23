@@ -701,6 +701,73 @@ func TestEngineCoveredProviderTrackSkipsCatalogRequests(t *testing.T) {
 	}
 }
 
+// A station-only live stream has no song identity to search for, so the card
+// publishes with the fallback asset and Live Radio state without asking Last.fm
+// or MusicBrainz, even across the retry refresh.
+func TestEngineStationOnlyLiveRadioSkipsCatalogRequests(t *testing.T) {
+	host := newFakeHost()
+	now := time.Unix(1000, 0)
+	var results []PublishResult
+	engine := newTestEngine(host, Config{LargeImage: "cliamp", LargeText: "Cliamp", LastFMAPIKey: "key"}, &now, &results)
+	state := playback.State{
+		Status: "playing", Stream: true, Live: true,
+		Title: "Gen 98.7 FM (Jakarta) [32k] · Indonesia",
+		Path:  "https://stream.example/gen987.mp3",
+	}
+	engine.UpdateState(state, false, now)
+	tickUntilPublishes(t, engine, host, &now, &results, 1)
+	for i := 0; i < 20; i++ {
+		now = now.Add(time.Second)
+		engine.OnTimer(now)
+	}
+	if len(host.fetches) != 0 {
+		t.Fatalf("station-only radio made %d catalog requests: %+v", len(host.fetches), host.fetches)
+	}
+	if len(host.sets) == 0 {
+		t.Fatal("no SET_ACTIVITY card was published")
+	}
+	card := host.sets[0]
+	for _, wanted := range []string{
+		`"details":"Gen 98.7 FM (Jakarta) [32k] · Indonesia"`,
+		`"state":"Live Radio"`,
+		`"status_display_type":2`,
+		`"large_image":"cliamp"`,
+	} {
+		if !strings.Contains(card, wanted) {
+			t.Errorf("SET_ACTIVITY missing %s: %s", wanted, card)
+		}
+	}
+	if strings.Contains(card, `"large_text"`) {
+		t.Errorf("SET_ACTIVITY unexpectedly repeats large_text: %s", card)
+	}
+	if strings.Contains(card, `"timestamps"`) {
+		t.Errorf("SET_ACTIVITY unexpectedly contains a timeline: %s", card)
+	}
+}
+
+// A live stream whose metadata names a song still has track identity to search
+// for, so the catalog lookup runs as it does for any other track.
+func TestEngineLiveStreamWithSongMetadataStillQueriesCatalog(t *testing.T) {
+	host := newFakeHost()
+	now := time.Unix(1000, 0)
+	var results []PublishResult
+	engine := newTestEngine(host, Config{LastFMAPIKey: "key"}, &now, &results)
+	state := playback.State{
+		Status: "playing", Stream: true, Live: true,
+		Title: "Song", Artist: "Artist", StreamTitle: "Artist - Song",
+		Path: "https://stream.example/radio.mp3",
+	}
+	engine.UpdateState(state, false, now)
+	tickUntilPublishes(t, engine, host, &now, &results, 1)
+	for i := 0; i < 40 && len(host.fetches) == 0; i++ {
+		now = now.Add(minTimerDelay)
+		engine.OnTimer(now)
+	}
+	if len(host.fetches) == 0 {
+		t.Fatalf("live stream with song metadata made no catalog request; logs=%v", host.logs)
+	}
+}
+
 // A valid configured CTA is published ahead of the fixed app button and is the
 // only destination button on the card; the provider link still stays on the
 // title and artwork.

@@ -264,8 +264,9 @@ from Cliamp events, resolves optional artwork through `http.request`, and owns
 Discord's handshake, framing, `SET_ACTIVITY`, ping replies, clears, and
 reconnect backoff over `ipc.connect`. Each callback does at most one host
 operation and schedules the next with Cliamp's timer. Pausing, stopping,
-hiding, and quitting clear the card; live radio uses stream metadata and shows
-no progress timeline.
+hiding, and quitting clear the card; live radio uses stream metadata when
+present and `Live Radio` otherwise, skips catalog artwork for station-only
+streams, and shows no progress timeline.
 
 The host IPC contract, package map, and testing rules are in
 [Architecture](docs/architecture.md). Playback, artwork, catalog, link,

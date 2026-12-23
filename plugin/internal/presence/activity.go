@@ -22,9 +22,13 @@ const (
 	// Skillet", which is what the official Spotify activity does. Name (0)
 	// would show the application instead, and Details (2) the track title.
 	statusDisplayState = 1
-	maxFieldBytes      = 128
-	maxDetailsRunes    = 48
-	maxStateRunes      = 40
+	// statusDisplayDetails shows the details field in the member list. A
+	// station-only live stream has no artist, so it uses the station title
+	// there instead of the generic Live Radio state line.
+	statusDisplayDetails = 2
+	maxFieldBytes        = 128
+	maxDetailsRunes      = 48
+	maxStateRunes        = 40
 
 	// minFieldRunes is Discord's floor for the text on an activity. Details,
 	// state and the large-image hover text are each refused below two
@@ -38,6 +42,12 @@ const (
 
 	getCliampLabel = "Run Cliamp in your terminal"
 	getCliampURL   = "https://www.cliamp.stream/"
+
+	// liveRadioLabel is the state line for a live radio station that sends no
+	// song metadata. Discord renders both state and assets.large_text as
+	// separate lines, so the fallback large_text is suppressed for this case
+	// instead of repeating the label or showing the configured app name.
+	liveRadioLabel = "Live Radio"
 
 	// musicBrainzSearch is the public search page used for the artist fallback
 	// link when no provider search or exact catalog page exists.
@@ -214,9 +224,10 @@ func albumTooltip(album, title, streamTitle string) string {
 // A stream's live metadata can supply either visible line. It becomes details
 // when the track names no title, and it becomes the artist line when the track
 // names no artist; it is never repeated, so a station that sends one string for
-// both fills one line rather than two. When neither the track nor the stream
-// names an artist, the state line is left out rather than filled with a
-// placeholder. A live stream gets no timeline, because there is no end to
+// both fills one line rather than two. A station-only live stream with neither
+// an artist nor stream metadata shows "Live Radio" as its state and omits the
+// fallback large_text, because Discord renders state and large_text as
+// separate lines. A live stream gets no timeline, because there is no end to
 // count down to even when the engine reports a buffered window as a duration.
 func Build(s playback.State, options Options, artworkURL string, links Links, now time.Time) *Activity {
 	details := strings.TrimSpace(s.Title)
@@ -232,15 +243,23 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 	if artist == "" && streamTitle != "" && streamTitle != details {
 		artist = streamTitle
 	}
+	liveRadio := s.Stream && s.Live && artist == "" && streamTitle == ""
+	if liveRadio {
+		artist = liveRadioLabel
+	}
 
 	track := trackPage(links)
+	statusDisplay := statusDisplayState
+	if liveRadio {
+		statusDisplay = statusDisplayDetails
+	}
 	activity := &Activity{
 		Type:              activityTypeListening,
 		Details:           truncateRunes(details, maxDetailsRunes),
 		State:             truncateRunes(artist, maxStateRunes),
 		DetailsURL:        track,
 		StateURL:          artistPage(s, links),
-		StatusDisplayType: statusDisplayState,
+		StatusDisplayType: statusDisplay,
 		Buttons:           buttons(options),
 	}
 
@@ -251,6 +270,8 @@ func Build(s playback.State, options Options, artworkURL string, links Links, no
 		text := options.LargeText
 		if tooltip != "" {
 			text = tooltip
+		} else if liveRadio {
+			text = ""
 		}
 		activity.Assets = &Assets{LargeImage: options.LargeImage, LargeText: truncateBytes(text, maxFieldBytes), LargeURL: track}
 	}
