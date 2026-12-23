@@ -39,6 +39,10 @@ type Request struct {
 	// are shadowed by the provider page and whose images are outranked. The
 	// resolver still checks that it has an image before it trusts the flag.
 	Covered bool
+	// SkipCatalog stops the lookup after the free derived step. It is for a
+	// live stream with no song metadata, where the station name is not a track
+	// title and catalog searches cannot return anything meaningful.
+	SkipCatalog bool
 }
 
 // Resolver merges the artwork sources for one track: the image from the first

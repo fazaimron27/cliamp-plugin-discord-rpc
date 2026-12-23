@@ -22,9 +22,13 @@ While a track is playing, the plugin publishes a Listening activity:
 
 - the title is the details line, falling back to live stream metadata;
 - the artist is the state line, falling back to live stream metadata when it
-  does not duplicate the details line;
+  does not duplicate the details line; a station-only live stream with neither
+  an artist nor stream metadata uses `Live Radio` as its state, while its
+  member-list status displays the station title from details;
 - the album is the large-image hover text unless it is empty or repeats the
-  title, in which case the live stream title fills it when one exists;
+  title, in which case the live stream title fills it when one exists; a
+  station-only live stream omits the fallback hover text so Discord does not
+  print `Live Radio` twice;
 - text is bounded for Discord: details to 48 runes, state to 40 runes, hover
   text to 128 bytes, and any field under two runes is omitted;
 - the progress timeline is sent only while playing when the track has a
@@ -42,6 +46,13 @@ line when the track names no title, then the artist line when the track names
 no artist. The same text is never repeated on both lines. Because the stream
 title changes without a track change, it is part of the republish key, along
 with the live flag.
+
+Stream titles are resolved the way Cliamp displays them: `Artist - Title`
+replaces both lines, a title without ` - ` replaces the title, and a title
+containing the separator with a blank part keeps the track values. This applies
+to both `track.change`, which carries the raw station title and reads the
+stream title from the player, and `playback.state`, which already carries the
+split display, so the card does not flip between the two events.
 
 Paused, stopped, and hidden playback clear the card. Discord cannot freeze an
 activity timer, so clearing on pause is the reliable behavior; resuming
@@ -147,9 +158,11 @@ the track title is never linked to a search page.
 
 **Fallback asset.** When every source misses, the card shows the configured
 `large_image` asset (default `cliamp`) with `large_text` (default `Cliamp`, or
-the album/stream tooltip when one exists). When an artwork URL is resolved,
-the asset's `large_image` is that URL and `large_text` is the album or stream
-tooltip.
+the album/stream tooltip when one exists). A station-only live stream uses
+`Live Radio` as its state and omits the fallback `large_text`, because Discord
+renders state and `large_text` as separate lines. When an artwork URL is
+resolved, the asset's `large_image` is that URL and `large_text` is the album
+or stream tooltip.
 
 **Incremental lookup.** `artwork.Lookup` makes at most one HTTP request per
 guest callback and never sleeps or starts goroutines. A derived thumbnail is
@@ -166,6 +179,12 @@ sources such as SoundCloud oEmbed, and MusicBrainz entirely, because the
 provider track page outranks catalog track pages and the image is already
 known. A covered request whose image turns out to be unusable falls back to the
 normal merge.
+
+**Station-only live streams.** A live stream with no artist and no stream title
+has no song identity: its only title is the station label. The lookup stops
+after the free path-derived thumbnail step and publishes the configured
+fallback asset without asking Last.fm, MusicBrainz, or provider artwork sources.
+A live stream whose stream metadata names a song keeps the normal lookup.
 
 ## Catalogs and caching
 
@@ -228,8 +247,8 @@ source that must not publish a link.
 | Local | Local files | MusicBrainz | — | catalog |
 | Local | M3U and PLS | per entry | per entry | per entry |
 | Local | SSH | MusicBrainz | — | catalog |
-| Radio | Internet radio | MusicBrainz | — | catalog |
-| Radio | cliamp radio | MusicBrainz | — | catalog |
+| Radio | Internet radio | MusicBrainz for songs | — | catalog |
+| Radio | cliamp radio | MusicBrainz for songs | — | catalog |
 | Podcasts | Podcasts | Last.fm only | — | catalog |
 | Podcasts | Xiaoyuzhou | Last.fm only | — | catalog |
 
@@ -240,14 +259,17 @@ keyless provider-specific image is available: the card uses a publishable
 player cover if one exists, then a Last.fm image when a key resolves one, then
 an album-level Cover Art Archive image. `Last.fm only` means a podcast episode,
 which MusicBrainz does not catalog; without a Last.fm image the card falls back
-to the configured asset. `per entry` applies to an M3U or PLS playlist, which
-has no identity of its own: Cliamp resolves each entry to its own playback path
-(a local file, a stream URL, or a provider URL), and each entry gets that
-path's artwork and links. In a link column, `catalog` is Last.fm's exact page
-when a key resolves one, then MusicBrainz's exact page or its search, so the
-artist stays linkable without a key. `provider search` is the service's own
-search for the artist's name. Bilibili video paths are rebuilt onto the canonical
-public video page from a validated BV id and optional numeric multipart part;
+to the configured asset. `MusicBrainz for songs` means a radio stream uses the
+catalog only when its stream metadata names a song; a station-only live stream
+uses the configured fallback asset. `per entry` applies to an M3U or PLS
+playlist, which has no identity of its own: Cliamp resolves each entry to its
+own playback path (a local file, a stream URL, or a provider URL), and each
+entry gets that path's artwork and links. In a link column, `catalog` is
+Last.fm's exact page when a key resolves one, then MusicBrainz's exact page or
+its search, so the artist stays linkable without a key. `provider search` is
+the service's own search for the artist's name. Bilibili video paths are
+rebuilt onto the canonical public video page from a validated BV id and
+optional numeric multipart part;
 its thumbnails are not derivable from the BV id and no stable keyless image
 source has been verified, so its artwork stays on the catalog fallback. A dash
 means no public provider page is published: a local file has no public page, a

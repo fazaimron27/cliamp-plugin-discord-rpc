@@ -158,6 +158,7 @@ func buildState(event playbackEvent, source liveSource) (playback.State, bool, e
 	if err != nil {
 		return playback.State{}, false, err
 	}
+	artist, title = streamDisplay(artist, title, streamTitle, stream)
 
 	return playback.State{
 		Status:        status,
@@ -190,6 +191,35 @@ func stateForEvent(params json.RawMessage, source liveSource) (playback.State, b
 		return playback.State{}, false, fmt.Errorf("read player state: %w", err)
 	}
 	return state, ok, nil
+}
+
+// streamDisplay mirrors Cliamp's live stream title override so a track.change
+// carrying the raw station title and a playback.state carrying Cliamp's split
+// display title describe the same track. A stream title in the form
+// "Artist - Title" replaces both lines; one without the separator replaces the
+// title only; a broken separator with an empty part keeps the track values.
+func streamDisplay(artist, title, streamTitle string, stream bool) (string, string) {
+	if streamTitle == "" || !stream {
+		return artist, title
+	}
+	if a, t, ok := splitStreamTitle(streamTitle); ok {
+		return a, t
+	}
+	if !strings.Contains(streamTitle, " - ") {
+		title = streamTitle
+	}
+	return artist, title
+}
+
+// splitStreamTitle splits an ICY stream title such as "Artist - Title" at the
+// first " - ". Both parts must be nonblank for the split to count.
+func splitStreamTitle(s string) (artist, title string, ok bool) {
+	artist, title, ok = strings.Cut(s, " - ")
+	artist, title = strings.TrimSpace(artist), strings.TrimSpace(title)
+	if !ok || artist == "" || title == "" {
+		return "", "", false
+	}
+	return artist, title, true
 }
 
 // maxAlbumArtURL bounds the cover URL carried in the playback state. Cliamp

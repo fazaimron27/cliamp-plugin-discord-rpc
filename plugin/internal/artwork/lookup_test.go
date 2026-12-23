@@ -137,6 +137,28 @@ func TestLookupCoveredPublishesWithoutRequests(t *testing.T) {
 	}
 }
 
+func TestLookupSkipCatalogReportsWithoutRequests(t *testing.T) {
+	fetcher := lastFMFetcher(`{"track":{"url":"https://www.last.fm/music/A/_/T"}}`)
+	resolver := Resolver{
+		LastFM: NewLastFM("key", WithLastFMFetcher(fetcher)),
+		MusicBrainz: NewMusicBrainz(
+			WithMusicBrainzFetcher(fetcher),
+			WithMusicBrainzInterval(0),
+			WithMusicBrainzSingleAttempt(),
+		),
+	}
+	lookup, begin := resolver.Begin(Request{
+		Path: "https://stream.example/live.mp3", Title: "Gen 98.7 FM", SkipCatalog: true,
+	})
+	if !begin.Report || !begin.Done || begin.Info != (TrackInfo{}) || begin.Err != nil {
+		t.Fatalf("Begin() = %+v, want an empty answer with no catalog lookup", begin)
+	}
+	if fetcher.count() != 0 {
+		t.Fatalf("Begin made %d requests, want 0", fetcher.count())
+	}
+	_ = lookup
+}
+
 func TestLookupCoveredWithoutImageFallsBack(t *testing.T) {
 	for _, artworkURL := range []string{"", "https://podcast.example.com/cover.jpg", "http://i.scdn.co/image/x"} {
 		fetcher := lastFMFetcher(`{"track":{"url":"https://www.last.fm/music/A/_/T"}}`)

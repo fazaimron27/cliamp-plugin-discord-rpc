@@ -5,6 +5,8 @@ package engine
 // resolves to, and the artwork lookup it needs.
 
 import (
+	"strings"
+
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/artwork"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/playback"
 	"github.com/fazaimron27/cliamp-plugin-discord-rpc/plugin/internal/presence"
@@ -45,6 +47,12 @@ func artworkRequest(state playback.State, target provider.Target) artwork.Reques
 		Title:       state.Title,
 		AlbumArtURL: state.AlbumArtURL,
 		Target:      &target,
+		// A live stream with no artist and no stream title carries only its
+		// station label, which is not a track title. Asking the catalogs would
+		// search for a recording that cannot exist and can only log failures
+		// or attach unrelated pages.
+		SkipCatalog: state.Stream && state.Live &&
+			strings.TrimSpace(state.Artist) == "" && strings.TrimSpace(state.StreamTitle) == "",
 	}
 	if target.HasLink {
 		request.Covered = target.HasThumbnail || artwork.Usable(state.AlbumArtURL)
